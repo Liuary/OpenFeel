@@ -1404,7 +1404,11 @@ export function createTools(context) {
           pushOption(argv, '--note', requireArg(args, 'note', action));
           pushOption(argv, '--by', optionalArg(args, 'by'));
           pushOption(argv, '--evidence', args.evidence);
-          argv.push(args.independent === true ? '--independent' : '--self');
+          // v1.8.0 / REQ-077 B4：只有**显式** independent 才传旗标。
+          // 旧行为恒传 `--independent` / `--self`，于是「无 flag 收口」在适配器层变成了显式自审，
+          // 把已存在的独立复核证据（review.by / independent / verification.kind / evidence）洗成自审。
+          if (args.independent === true) { argv.push('--independent'); }
+          else if (args.independent === false) { argv.push('--self'); }
           argv.push('--json');
           return envelope(action, async () => {
             // 用 write（保留 preflight 自愈）而非 json：`--json` 只是要机读 changed 位

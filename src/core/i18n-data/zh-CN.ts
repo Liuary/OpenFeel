@@ -1427,6 +1427,9 @@ export const req: I18nDomain = {
   // v1.8.0 / REQ-076 B2：done 需求重放（同载荷 changed:false / 载荷不同 REQ_ALREADY_DONE）
   'complete.alreadyDoneTmpl': { key: 'req.complete.alreadyDoneTmpl', zh: '{id} 已是 done，但本次重放载荷与已记录的不同（{fields}）；未写入任何改动。同载荷重放才会返回 changed:false。', en: '' },
   'complete.replayNoopTmpl':  { key: 'req.complete.replayNoopTmpl',  zh: '✓ {id} 已是 done，载荷一致（重放 no-op：changed=false，未写盘）', en: '' },
+  // v1.8.0 / REQ-077 B4：收口不得覆盖已存在的独立复核证据（保留 + 显式降级留痕）
+  'complete.evidenceKeptSuffix': { key: 'req.complete.evidenceKeptSuffix', zh: '［已保留既有独立复核记录：review / verification 未被本次收口覆盖］', en: '' },
+  'complete.selfDowngradeWarnTmpl': { key: 'req.complete.selfDowngradeWarnTmpl', zh: '警告：{id} 已有独立复核记录（by {by}），本次显式 --self 已把它降级为自审（self-review）——独立复核证据被覆盖。', en: '' },
   'add.bodyTmpl':        { key: 'req.add.bodyTmpl',           zh: '正文骨架：{path}', en: '' },
   // 共享校验文案
   'invalidIdTmpl':       { key: 'req.invalidIdTmpl',          zh: '{input} → 非法需求 ID（应为 REQ-NNN，如 REQ-001）', en: '' },

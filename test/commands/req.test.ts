@@ -2588,6 +2588,125 @@ describe('stage-93 op-001 BUG-002 完成路径（CLI）', () => {
       expect(createHash('sha256').update(flowRaw()).digest('hex')).toBe(hashBefore);
     });
 
+    // ═══ v1.8.0 / REQ-077 B4：收口不得覆盖已存在的独立复核证据 ═══
+
+    it('B4 关键回归：review(independent) + verify(test) 后无 flag 收口 → review / verification 逐字段原样保留', async () => {
+      seedReq({
+        status: 'in_progress',
+        review: { result: 'pass', by: 'reviewer-b4', at: '2026-01-01T00:00:00.000Z', note: '独立复核通过', independent: true },
+        verification: { result: 'pass', kind: 'test', by: 'reviewer-b4', at: '2026-01-01T00:00:00.000Z', note: '实测通过', evidence: 'npx vitest run test/commands/req.test.ts' },
+      });
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', '收口（不带 flag）']);
+      expect(process.exitCode).toBe(0);
+      const r = readFlow().requirements[0];
+      expect(r.status).toBe('done');
+      // 修前：by 被替换成收口人、independent 降为 false、kind 由 test 变 manual、evidence 丢失
+      expect(r.review).toMatchObject({
+        result: 'pass', by: 'reviewer-b4', note: '独立复核通过', independent: true,
+      });
+      expect(r.verification).toMatchObject({
+        result: 'pass', kind: 'test', by: 'reviewer-b4', note: '实测通过',
+        evidence: 'npx vitest run test/commands/req.test.ts',
+      });
+      // 保留 = 一个字都没写：无 review / verification 审计，输出也不得谎称 self-review
+      expect(readFlow().log.filter((e: any) => e.action === 'requirement_review' || e.action === 'requirement_verification')).toHaveLength(0);
+      expect(out()).not.toContain('self-review');
+      expect(out()).toContain('已保留既有独立复核记录');
+    });
+
+    it('B4 显式 --self：允许降级为自审并打一行 warn（warn 走 stderr，不吃 JSON 文档）', async () => {
+      seedReq({
+        status: 'in_progress',
+        review: { result: 'pass', by: 'reviewer-b4', at: '2026-01-01T00:00:00.000Z', note: '独立复核通过', independent: true },
+        verification: { result: 'pass', kind: 'test', by: 'reviewer-b4', at: '2026-01-01T00:00:00.000Z', note: '实测通过', evidence: 'npx vitest run' },
+      });
+      const warnMock = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        resetCapture();
+        await safeParse(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', '降级自审', '--self']);
+        expect(process.exitCode).toBe(0);
+        const r = readFlow().requirements[0];
+        expect(r.review).toMatchObject({ result: 'pass', note: '降级自审', independent: false });
+        expect(r.verification).toMatchObject({ result: 'pass', kind: 'manual', note: '降级自审' });
+        const warned = warnMock.mock.calls.map((c) => String(c[0])).join('\n');
+        expect(warned).toContain('降级为自审');
+        expect(out()).toContain('self-review');
+      } finally {
+        warnMock.mockRestore();
+      }
+    });
+
+    it('B4 无既有独立复核（从没过审）→ 维持旧行为：无 flag 收口仍写自审记录', async () => {
+      seedReq({ status: 'in_progress', review: undefined, verification: undefined });
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', '自审收口']);
+      expect(process.exitCode).toBe(0);
+      const r = readFlow().requirements[0];
+      expect(r.review).toMatchObject({ result: 'pass', note: '自审收口', independent: false });
+      expect(r.verification).toMatchObject({ result: 'pass', kind: 'manual', note: '自审收口' });
+      expect(out()).toContain('self-review');
+    });
+
+    it('B4 幂等重放：保留态不误判为差异（changed:false）；改 review note 后重放 → REQ_ALREADY_DONE + 零写盘', async () => {
+      // ① 保留态重放：独立证据被保留，同一条无 flag 收口再跑一次 = 真 no-op
+      seedReq({
+        status: 'in_progress',
+        review: { result: 'pass', by: 'reviewer-b4', at: '2026-01-01T00:00:00.000Z', note: '独立复核通过', independent: true },
+        verification: { result: 'pass', kind: 'test', by: 'reviewer-b4', at: '2026-01-01T00:00:00.000Z', note: '实测通过' },
+      });
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', '收口（不带 flag）', '--json']);
+      expect(process.exitCode).toBe(0);
+      const rawDone = flowRaw();
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', '收口（不带 flag）', '--json']);
+      expect(process.exitCode).toBe(0);
+      expect(JSON.parse(out())).toMatchObject({ from: 'done', to: 'done', status: 'done', changed: false });
+      expect(flowRaw()).toBe(rawDone);
+
+      // ② 普通（自审）路径：改 review note → 载荷不同 → REQ_ALREADY_DONE
+      const flowPath = join(tmpDir, '.openfeel', 'flow.json');
+      const seeded = JSON.parse(readFileSync(flowPath, 'utf-8')) as any;
+      seeded.requirements = [req_('REQ-002', {
+        status: 'in_progress', review: undefined, verification: undefined,
+      })];
+      writeFileSync(flowPath, JSON.stringify(seeded, null, 2) + '\n', 'utf-8');
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-002', '--result', 'pass', '--note', '重放基线']);
+      expect(process.exitCode).toBe(0);
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-002', '--result', 'pass', '--note', '重放基线', '--json']);
+      expect(process.exitCode).toBe(0);
+      expect(JSON.parse(out())).toMatchObject({ changed: false });
+
+      const tampered = JSON.parse(readFileSync(flowPath, 'utf-8')) as any;
+      tampered.requirements[0].review.note = '被外部改过的 note';
+      writeFileSync(flowPath, JSON.stringify(tampered, null, 2) + '\n', 'utf-8');
+      const raw = flowRaw();
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-002', '--result', 'pass', '--note', '重放基线', '--json']);
+      expect(process.exitCode).toBe(1);
+      const doc = JSON.parse(out()) as any;
+      expect(doc.error.code).toBe('REQ_ALREADY_DONE');
+      expect(doc.error.detail.fields).toContain('review.note');
+      expect(flowRaw()).toBe(raw);
+    });
+
+    it('B4 显式 --evidence 仍照写 verification（新验证材料不丢），仅 review 保留', async () => {
+      seedReq({
+        status: 'in_progress',
+        review: { result: 'pass', by: 'reviewer-b4', at: '2026-01-01T00:00:00.000Z', note: '独立复核通过', independent: true },
+        verification: { result: 'pass', kind: 'test', by: 'reviewer-b4', at: '2026-01-01T00:00:00.000Z', note: '实测通过', evidence: 'old-evidence' },
+      });
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', '补证据', '--evidence', 'new-evidence']);
+      expect(process.exitCode).toBe(0);
+      const r = readFlow().requirements[0];
+      expect(r.review).toMatchObject({ by: 'reviewer-b4', independent: true, note: '独立复核通过' });
+      expect(r.verification).toMatchObject({ kind: 'manual', note: '补证据', evidence: 'new-evidence' });
+    });
+
     it('v1.8.0 / REQ-076 T2：complete --json 成功路径仍执行开发账本同步（DEV_SYNC 回归）', async () => {
       seedReq({ status: 'in_progress', review: undefined, verification: undefined });
       const syncMeta = join(tmpDir, '.openfeel', 'dev', '.sync.json');

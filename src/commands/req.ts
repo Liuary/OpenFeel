@@ -192,16 +192,22 @@ function emitReqWriteJson(doc: {
 }
 
 /**
- * `req complete` 幂等重放载荷对比（v1.8.0 / REQ-076 B2）。
+ * `req complete` 幂等重放载荷对比（v1.8.0 / REQ-076 B2；v1.8.0 / REQ-077 B4「保留态感知」）。
  *
  * 纪律（02-方案 §9 的止损项）：只认**全字段相等**——任一不同即返回字段名，由调用方拒绝
  * `REQ_ALREADY_DONE`。只比调用方可控字段（`result` / `note` / `independent` / `by` /
  * `kind` / `evidence` / `command` / `exitCode`）；自动字段（`at` / `session`）与命令输出
  * 摘要（`digest`）**不参与**——同一命令的安静输出可能带时间戳，比 digest 会制造假拒绝。
  *
+ * B4 保留态（`preserved`）：收口不再无条件重写**已存在的独立复核记录**，因此被保留的那一块
+ * **不是本次重放的载荷**——拿 payload 去比它会把「保留」误判成「载荷不同」（新的假拒绝）。
+ * 判据统一为「**最终写入的载荷**」：被保留 → 该块跳过比较（写入路径确实一个字段都没动）；
+ * 未被保留 → 逐字段比 payload（写入路径会整体替换该记录）。
+ *
  * @param existing 已 done 的需求记录
  * @param payload 本次重放请求（已按 `--command` 成败归一为 pass / 原 `--result`）
- * @returns 不一致字段名列表（空数组 = 全字段相同，可走 changed:false）
+ * @param preserved 本次收口会原样保留的记录块（缺省都不保留 = 旧行为）
+ * @returns 不一致字段名列表（空数组 = 最终载荷相同，可走 changed:false）
  */
 function completeReplayDiff(
   existing: RequirementData,
@@ -209,29 +215,34 @@ function completeReplayDiff(
     result: string; note: string; independent: boolean; by: string;
     kind: string; evidence?: string; command?: string; exitCode?: number;
   },
+  preserved: { review: boolean; verification: boolean } = { review: false, verification: false },
 ): string[] {
   const diff: string[] = [];
   const evidence = typeof payload.evidence === 'string' ? payload.evidence.trim() : '';
   const review = existing.review;
   const verification = existing.verification;
-  if (!review) {
-    diff.push('review');
-  } else {
-    if (review.result !== payload.result) { diff.push('review.result'); }
-    if (review.note !== payload.note) { diff.push('review.note'); }
-    if (review.independent !== payload.independent) { diff.push('review.independent'); }
-    if (review.by !== payload.by) { diff.push('review.by'); }
+  if (!preserved.review) {
+    if (!review) {
+      diff.push('review');
+    } else {
+      if (review.result !== payload.result) { diff.push('review.result'); }
+      if (review.note !== payload.note) { diff.push('review.note'); }
+      if (review.independent !== payload.independent) { diff.push('review.independent'); }
+      if (review.by !== payload.by) { diff.push('review.by'); }
+    }
   }
-  if (!verification) {
-    diff.push('verification');
-  } else {
-    if (verification.result !== payload.result) { diff.push('verification.result'); }
-    if (verification.kind !== payload.kind) { diff.push('verification.kind'); }
-    if (verification.note !== payload.note) { diff.push('verification.note'); }
-    if (verification.by !== payload.by) { diff.push('verification.by'); }
-    if ((verification.evidence ?? '') !== evidence) { diff.push('verification.evidence'); }
-    if ((verification.command ?? undefined) !== (payload.command ?? undefined)) { diff.push('verification.command'); }
-    if ((verification.exitCode ?? undefined) !== (payload.exitCode ?? undefined)) { diff.push('verification.exitCode'); }
+  if (!preserved.verification) {
+    if (!verification) {
+      diff.push('verification');
+    } else {
+      if (verification.result !== payload.result) { diff.push('verification.result'); }
+      if (verification.kind !== payload.kind) { diff.push('verification.kind'); }
+      if (verification.note !== payload.note) { diff.push('verification.note'); }
+      if (verification.by !== payload.by) { diff.push('verification.by'); }
+      if ((verification.evidence ?? '') !== evidence) { diff.push('verification.evidence'); }
+      if ((verification.command ?? undefined) !== (payload.command ?? undefined)) { diff.push('verification.command'); }
+      if ((verification.exitCode ?? undefined) !== (payload.exitCode ?? undefined)) { diff.push('verification.exitCode'); }
+    }
   }
   return diff;
 }
@@ -1283,6 +1294,31 @@ export function registerReqCommand(program: Command): void {
       const independent = options.independent === true;
       const kind = options.kind ?? 'manual';
       /**
+       * v1.8.0 / REQ-077 B4：**收口不得覆盖已存在的独立复核证据**。
+       *
+       * 缺陷（已实证）：`review --independent` + `verify --kind test --evidence …` 之后再
+       * `complete`（不带 `--independent` / `--self`）曾无条件用本命令的 options 重写 review /
+       * verification —— 独立复核者被替换成收口人、`independent` 降为 false、`kind` 由 test
+       * 变 manual、evidence 丢失。等于**收口动作把独立证据洗成了自审**，正是 B2 要消灭的假证据。
+       *
+       * 语义（只在本命令生效）：
+       * - 已有 `review.independent === true` 且调用方**未显式** `--independent` / `--self`
+       *   → review **原样保留**（result / by / note / independent / at / session 全不动），只推进状态与门；
+       * - 显式 `--self` → 允许降级（调用者的明确选择，归档摘要仍标 self-review）+ 一行 warn 留痕；
+       * - 显式 `--independent` → 按传入覆盖（升级 / 换人）；
+       * - 原本没有独立 review（从没过审 / 曾自审）→ 维持旧行为，按本次 options 写入。
+       * 验证记录的单点例外：调用方显式给 `--command` / `--kind` / `--evidence`（= 提供了新的验证
+       * 材料）时**照写 verification**，此时只有 review 被保留 —— 显式材料不能被静默丢弃。
+       */
+      const existing = getRequirement(data, id);
+      const priorReview = existing?.review;
+      const hasPriorIndependentReview = priorReview?.independent === true;
+      const explicitIndependent = options.independent === true;
+      const explicitSelf = options.self === true;
+      const preserveReview = hasPriorIndependentReview && !explicitIndependent && !explicitSelf;
+      const verificationFlagsGiven = hasCommand || options.kind !== undefined || options.evidence !== undefined;
+      const preserveVerification = preserveReview && existing?.verification !== undefined && !verificationFlagsGiven;
+      /**
        * 执行 `--command`（未给 → null）。非 0 退出 → 直接输出 `VERIFY_COMMAND_FAILED` 并返回 false；
        * 调用方 `if (run === false) return;`，因此拒绝路径**零写盘**（不 save）。
        */
@@ -1298,7 +1334,6 @@ export function registerReqCommand(program: Command): void {
         return false;
       };
       // v1.8.0 / REQ-076 B2：幂等分支（先于 preflight——重放是零写盘，不应被写前闸拦下）
-      const existing = getRequirement(data, id);
       if (existing !== null && existing.status === 'done') {
         const replayRun = runCommandOrFail();
         if (replayRun === false) { return; }
@@ -1312,7 +1347,7 @@ export function registerReqCommand(program: Command): void {
           evidence: options.evidence,
           command: options.command,
           exitCode: replayRun === null ? undefined : replayRun.exitCode,
-        });
+        }, { review: preserveReview, verification: preserveVerification });
         if (diff.length > 0) {
           failReqWrite(lang, asJson, 'REQ_ALREADY_DONE', t('req.complete.alreadyDoneTmpl', lang, {
             id, fields: diff.join(', '),
@@ -1387,31 +1422,36 @@ export function registerReqCommand(program: Command): void {
         }
         stateNow = step;
       }
-      const review = recordRequirementReview(data, id, { result: resultValue, by, note: options.note, independent, session: currentSession() });
-      if (!review.ok) {
-        failReqWrite(lang, asJson, review.code, codeMessage(lang, review.code, {
-          not_found: t('req.err.notFoundTmpl', lang, { id }),
-          invalid_status: t('req.review.terminalTmpl', lang, { id, status: getRequirement(data, id)?.status ?? '' }),
-          invalid_field: t('req.review.invalidTmpl', lang),
-        }), { id });
-        return;
+      // v1.8.0 / REQ-077 B4：保留态**不写**对应记录（写入路径确实一个字都没动，重放比较才一致）。
+      if (!preserveReview) {
+        const review = recordRequirementReview(data, id, { result: resultValue, by, note: options.note, independent, session: currentSession() });
+        if (!review.ok) {
+          failReqWrite(lang, asJson, review.code, codeMessage(lang, review.code, {
+            not_found: t('req.err.notFoundTmpl', lang, { id }),
+            invalid_status: t('req.review.terminalTmpl', lang, { id, status: getRequirement(data, id)?.status ?? '' }),
+            invalid_field: t('req.review.invalidTmpl', lang),
+          }), { id });
+          return;
+        }
       }
-      const verification = recordRequirementVerification(data, id, {
-        result: resultValue,
-        kind,
-        by,
-        note: options.note,
-        evidence: options.evidence,
-        ...(commandRun === null ? {} : { command: options.command, exitCode: commandRun.exitCode, digest: commandRun.digest }),
-        session: currentSession(),
-      });
-      if (!verification.ok) {
-        failReqWrite(lang, asJson, verification.code, codeMessage(lang, verification.code, {
-          not_found: t('req.err.notFoundTmpl', lang, { id }),
-          invalid_status: t('req.verify.terminalTmpl', lang, { id, status: getRequirement(data, id)?.status ?? '' }),
-          invalid_field: t('req.verify.invalidTmpl', lang),
-        }), { id });
-        return;
+      if (!preserveVerification) {
+        const verification = recordRequirementVerification(data, id, {
+          result: resultValue,
+          kind,
+          by,
+          note: options.note,
+          evidence: options.evidence,
+          ...(commandRun === null ? {} : { command: options.command, exitCode: commandRun.exitCode, digest: commandRun.digest }),
+          session: currentSession(),
+        });
+        if (!verification.ok) {
+          failReqWrite(lang, asJson, verification.code, codeMessage(lang, verification.code, {
+            not_found: t('req.err.notFoundTmpl', lang, { id }),
+            invalid_status: t('req.verify.terminalTmpl', lang, { id, status: getRequirement(data, id)?.status ?? '' }),
+            invalid_field: t('req.verify.invalidTmpl', lang),
+          }), { id });
+          return;
+        }
       }
       // v1.6.1 / REQ-063 A63.1：先入审查相位（in_progress → review_pending），再由审查相位 → done。
       // 这一步不经 `--force`：一条命令收口的语义就是「走完整条链」，跳链只留给显式 advance --force。
@@ -1463,14 +1503,23 @@ export function registerReqCommand(program: Command): void {
       // 走 JSON 出口，曾因分支提前 return 跳过同步，会重新长出 DEV_SYNC_STALE。
       // 同步失败只 warn（不改退出码），由后续 done 门的硬门兜底。
       syncDevAfterWrite(projectPath, lang);
+      // v1.8.0 / REQ-077 B4：显式 `--self` 是收口人**明确要求**降级为自审——允许，但必须留一行 warn
+      // （warn 走 stderr，JSON 出口的 stdout 文档不受影响）。
+      if (explicitSelf && hasPriorIndependentReview) {
+        console.warn(t('req.complete.selfDowngradeWarnTmpl', lang, { id, by: priorReview?.by ?? '' }));
+      }
+      // 保留态下的实际结果以**落库记录**为准：输出不得声称写了本次的 by / kind
+      const effectiveIndependent = preserveReview ? priorReview?.independent === true : independent;
+      const effectiveKind = preserveVerification ? (existing?.verification?.kind ?? kind) : kind;
       if (asJson) {
         emitReqWriteJson({ id, from: fromStatus, to: 'done', status: 'done', gates });
         return;
       }
-      const suffix = independent ? '' : t('req.review.selfSuffix', lang);
+      const suffix = effectiveIndependent ? '' : t('req.review.selfSuffix', lang);
       console.log(t('req.complete.doneTmpl', lang, {
-        id, result: resultValue, kind,
-      }) + suffix + (gateForced ? t('req.complete.gateForcedSuffix', lang) : ''));
+        id, result: resultValue, kind: effectiveKind,
+      }) + suffix + (gateForced ? t('req.complete.gateForcedSuffix', lang) : '')
+        + (preserveReview ? t('req.complete.evidenceKeptSuffix', lang) : ''));
     });
 
   // ── req review <id> --result pass|fail --by <who> --note <text> [--independent|--self] ──

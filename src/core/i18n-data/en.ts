@@ -1379,6 +1379,9 @@ export const req: I18nDomain = {
   // v1.8.0 / REQ-076 B2: replay on a done requirement (same payload → changed:false; different → REQ_ALREADY_DONE)
   'complete.alreadyDoneTmpl': { key: 'req.complete.alreadyDoneTmpl', zh: '', en: '{id} is already done, but this replay payload differs from the recorded one ({fields}); nothing was written. Only an identical payload returns changed:false.' },
   'complete.replayNoopTmpl':  { key: 'req.complete.replayNoopTmpl',  zh: '', en: '✓ {id} is already done with an identical payload (replay no-op: changed=false, nothing written)' },
+  // v1.8.0 / REQ-077 B4: completing must not overwrite existing independent review evidence
+  'complete.evidenceKeptSuffix': { key: 'req.complete.evidenceKeptSuffix', zh: '', en: ' [kept the existing independent review records: review / verification were not overwritten by this completion]' },
+  'complete.selfDowngradeWarnTmpl': { key: 'req.complete.selfDowngradeWarnTmpl', zh: '', en: 'Warning: {id} already has an independent review (by {by}); the explicit --self downgraded it to a self-review, overwriting the independent evidence.' },
   'add.bodyTmpl':        { key: 'req.add.bodyTmpl',           zh: '', en: 'Body skeleton: {path}' },
   // shared validation messages
   'invalidIdTmpl':       { key: 'req.invalidIdTmpl',          zh: '', en: '{input} -> invalid requirement ID (expected REQ-NNN, e.g. REQ-001)' },

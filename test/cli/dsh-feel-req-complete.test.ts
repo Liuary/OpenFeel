@@ -60,6 +60,30 @@ describe('dsh feel_req complete 数据面（v1.8.0 / REQ-076 T2）', () => {
     }
   });
 
+  // ═══ v1.8.0 / REQ-077 B4：无 flag 收口不得在适配器层被写成显式自审 ═══
+  it('independent 缺省 → argv 两个旗标都不传；true → --independent；false → --self', async () => {
+    const dir = makeWorkspace();
+    try {
+      const run = async (extra: Record<string, unknown>): Promise<string[]> => {
+        const write = vi.fn(async () => ({
+          ok: true, text: JSON.stringify({ schemaVersion: 1, id: 'REQ-001', from: 'in_progress', to: 'done', status: 'done' }), durationMs: 1,
+        }));
+        const tools = feelReqOf({ cwd: dir, write });
+        await tools.execute({ action: 'complete', id: 'REQ-001', result: 'pass', note: 'n', ...extra }, fakeExec(dir));
+        return (write.mock.calls[0] as unknown[])[0] as string[];
+      };
+      const absent = await run({});
+      expect(absent).not.toContain('--independent');
+      expect(absent).not.toContain('--self');
+      expect(await run({ independent: true })).toContain('--independent');
+      const self = await run({ independent: false });
+      expect(self).toContain('--self');
+      expect(self).not.toContain('--independent');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('--command 透传到 CLI argv（不送 --result）', async () => {
     const dir = makeWorkspace();
     try {

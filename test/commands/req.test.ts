@@ -2586,6 +2586,18 @@ describe('stage-93 op-001 BUG-002 完成路径（CLI）', () => {
       expect(flowRaw()).toBe(raw);
       expect(createHash('sha256').update(flowRaw()).digest('hex')).toBe(hashBefore);
     });
+
+    it('v1.8.0 / REQ-076 T2：complete --json 成功路径仍执行开发账本同步（DEV_SYNC 回归）', async () => {
+      seedReq({ status: 'in_progress', review: undefined, verification: undefined });
+      const syncMeta = join(tmpDir, '.openfeel', 'dev', '.sync.json');
+      expect(existsSync(syncMeta)).toBe(false);          // 夹具无账本 → 同步是 due
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', 'json 收口', '--json']);
+      expect(process.exitCode).toBe(0);
+      const doc = JSON.parse(out()) as Record<string, unknown>;
+      expect(doc.changed).toBeUndefined();               // 首次收口不是重放
+      expect(existsSync(syncMeta)).toBe(true);           // syncDevAfterWrite 已在本分支执行
+    });
   });
 
   // v1.5.25 / REQ-053：add --start 一条命令到 in_progress

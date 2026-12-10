@@ -1413,7 +1413,8 @@ export function createTools(context) {
             const doc = text === '' ? {} : JSON.parse(text);
             const replayed = doc.changed === false;
             return {
-              data: { ...doc },
+              // 与其余 20+ action 同形：保留人读 output；JSON 文档的键叠加在上面
+              data: { ...doc, output: out.text },
               summary: replayed
                 ? `需求 ${id} 已是 done 且载荷一致（重放 no-op：changed=false，未写盘）。`
                 : `需求 ${id} 已收口（${result ?? 'command exit 0'}）。`,

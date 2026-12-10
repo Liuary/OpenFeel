@@ -1458,6 +1458,11 @@ export function registerReqCommand(program: Command): void {
       if (!saveOrFail(mgr, lang)) {
         return;
       }
+      // v1.6.0 / REQ-059 T8：收口成功即自动同步开发账本。
+      // v1.8.0 / REQ-076 T2 回归修复：必须放在 `--json` 分支**之前**——DSH 的 feel_req complete
+      // 走 JSON 出口，曾因分支提前 return 跳过同步，会重新长出 DEV_SYNC_STALE。
+      // 同步失败只 warn（不改退出码），由后续 done 门的硬门兜底。
+      syncDevAfterWrite(projectPath, lang);
       if (asJson) {
         emitReqWriteJson({ id, from: fromStatus, to: 'done', status: 'done', gates });
         return;
@@ -1466,8 +1471,6 @@ export function registerReqCommand(program: Command): void {
       console.log(t('req.complete.doneTmpl', lang, {
         id, result: resultValue, kind,
       }) + suffix + (gateForced ? t('req.complete.gateForcedSuffix', lang) : ''));
-      // v1.6.0 / REQ-059 T8：收口成功即自动同步开发账本
-      syncDevAfterWrite(projectPath, lang);
     });
 
   // ── req review <id> --result pass|fail --by <who> --note <text> [--independent|--self] ──

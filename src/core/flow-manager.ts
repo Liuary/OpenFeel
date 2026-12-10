@@ -2163,12 +2163,17 @@ export class FlowManager {
    * 「在办需求」口径（v1.8.0 / REQ-076 B2 收窄）：**本阶段 `stageRequirementIds` 关联的需求** ∧
    * `status ∈ AUTO_DONE_PRECONDITION`（`scheduled` / `in_progress`）∧ 未 `waiver`。
    * 旧口径（全量扫描所有在办需求）已废止——需求是工作单元、阶段是版本容器，但门保护的是
-   * **本阶段进入执行**的前提：一个尚未 link 到本阶段（或属于其它阶段）的在办需求，其计划缺失
-   * 不应卡住本阶段推进（否则任何未关联需求都能卡死整条流水线）。**收窄不产生无计划执行面**：
-   * 未关联需求开工另受需求级计划门约束（`advanceRequirement` → `in_progress` 仍要求
-   * `REQ-NNN.plan.md` 存在且写实），本门与那道门互补而非替代。阶段不存在时两侧判定恒空，
-   * 由调用方的存在性校验负责。已 done / cancelled / rejected / waived 的需求不再需要计划
-   * （与 done 门的「已处置」口径一致）；draft 尚未进入执行范围。
+   * **本阶段进入执行**的前提：一个尚未 link 到本阶段的在办需求，其计划缺失不应卡住本阶段推进。
+   *
+   * **限定语（不掩盖残留面）**：收窄只对「未 link 到任何阶段」的需求无绕行面——这类需求开工仍受
+   * 需求级计划门约束（`requirementPlanBlocker` 在 `linkedCount === 0` 时要求 `REQ-NNN.plan.md`
+   * 写实）。但**已 link 到其它阶段**的需求：需求级门因 `linkedCount > 0` 放行，本门又只看本阶段，
+   * 它实际由**所属阶段**的 `exec_running` 门负责；若所属阶段已越过 `exec_running`（门不再复检），
+   * 该需求可在**没有本阶段计划**的情况下进入执行。这是本批收窄的已知残留面（plan §3.4 登记，
+   * 由 review / verify 兜住），**不是「零绕过」**。
+   *
+   * 阶段不存在时两侧判定恒空，由调用方的存在性校验负责。已 done / cancelled / rejected / waived
+   * 的需求不再需要计划（与 done 门的「已处置」口径一致）；draft 尚未进入执行范围。
    *
    * @param stageName 阶段 ID（短名 / 全名；与 advanceStagePhase 同款归一化 + 双键回退）
    * @returns 缺项（阶段不存在 → 两侧皆空，由调用方的存在性校验负责）

@@ -510,6 +510,61 @@ describe('stage 命令（stage-50 op-005 T46）', () => {
     expect(exitMock).not.toHaveBeenCalled();
   });
 
+  // ── B1-T2（REQ-075）：workflowMode 键映射回归（权威键「工作流模式」优先，旧键「工作模式」回退）──
+
+  it('op-001 JSON（B1-T2）：同时含「工作流模式：fast」与旧「工作模式：manual」→ workflowMode 取工作流模式', async () => {
+    const dir = join(projDir, '.openfeel', 'plan', 'v1', 'stage-01');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'status.md'), [
+      '# v1.0.0-stage-01 状态',
+      '',
+      '- **执行模式**：auto',
+      '- **自动推进**：enabled',
+      '- **工作流模式**：fast',
+      '- **状态**：exec_running',
+      '',
+      '## Worktree / Session',
+      '',
+      '- **工作模式**：manual',
+      '',
+    ].join('\n'), 'utf-8');
+
+    const doc = await jsonDoc(['stage', 'status', 'stage-01', '--json']);
+    const fields = doc.fields as Record<string, unknown>;
+    const raw = fields.raw as Record<string, string>;
+    // 两个键都真实存在于原文（旧键位于 Worktree / Session 段，同样被 parseStatusFields 收进 raw）
+    expect(raw['工作流模式']).toBe('fast');
+    expect(raw['工作模式']).toBe('manual');
+    // 断言点：权威键优先（回退实现会让这里变成 manual）
+    expect(fields.workflowMode).toBe('fast');
+    expect(fields.workflowMode).toBe(raw['工作流模式']);
+  });
+
+  it('op-001 JSON（B1-T2）：仅旧键「工作模式：manual」（无工作流模式）→ workflowMode 回退 manual', async () => {
+    const dir = join(projDir, '.openfeel', 'plan', 'v1', 'stage-01');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'status.md'), [
+      '# v1.0.0-stage-01 状态',
+      '',
+      '- **执行模式**：manual',
+      '- **自动推进**：disabled',
+      '- **状态**：planned',
+      '',
+      '## Worktree / Session',
+      '',
+      '- **工作模式**：manual',
+      '',
+    ].join('\n'), 'utf-8');
+
+    const doc = await jsonDoc(['stage', 'status', 'stage-01', '--json']);
+    const fields = doc.fields as Record<string, unknown>;
+    const raw = fields.raw as Record<string, string>;
+    expect(raw['工作流模式']).toBeUndefined();
+    expect(raw['工作模式']).toBe('manual');
+    // 回退分支（旧版 status.md 只有旧键时仍能读到值）
+    expect(fields.workflowMode).toBe('manual');
+  });
+
   it('op-001 JSON：stage status 有参未找到 → STAGE_NOT_FOUND / refusal / exit 1', async () => {
     const prevExitCode = process.exitCode;
     process.exitCode = 0;

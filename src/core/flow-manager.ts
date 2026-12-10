@@ -3372,6 +3372,8 @@ export class FlowManager {
    * 解析四个受管配置键的「有效值 + 生效来源」（`openfeel config effective`，P9）。
    * 复用 buildCascadeConfig（单一权威，避免第二套解析），优先级：
    * status.md > config.yaml > profile.yaml > builtin。
+   * `workflow_mode` 例外（B1 / REQ-075）：单点委托 resolveStageWorkflowMode，
+   * 因此其有效层序为 requirement > status.md > config.yaml > profile.yaml > builtin（source 可为 `requirement`）。
    * @returns key → { value, source }
    */
   resolveEffectiveConfig(): Record<string, { value: string; source: ConfigSource }> {
@@ -3399,9 +3401,14 @@ export class FlowManager {
 
   /**
    * 解析指定阶段的工作流模式（裁定 E：「stage → mode」表选择解析入口；stage-75 `flow mode` 契约）。
-   * 带 stage 形参独立解析（REV-74-001）：该阶段 status.md（findStatusPath(stageId)）
-   *   > 需求级（关联需求携带的 workflow_mode）> config.yaml defaults > profile.yaml（**workflow_mode 有意不承载**，
-   *   画像层仅承载 auto_advance / feel_mode〔v1.5.17〕）> builtin（DEFAULT_CONFIG.workflow_mode = fast）。
+   * 带 stage 形参独立解析（REV-74-001）。**层序（B1 / REQ-075 优先级反转）**：
+   *   需求级（关联需求携带的 workflow_mode）> 该阶段 status.md（findStatusPath(stageId)）
+   *   > config.yaml defaults > profile.yaml（**workflow_mode 有意不承载**，画像层仅承载 auto_advance /
+   *   feel_mode〔v1.5.17〕）> builtin（DEFAULT_CONFIG.workflow_mode = fast）。
+   * 需求级为第 1 层的原因：需求是「模式」的所有权载体（`req.workflow_mode` 显式声明），
+   *   status.md 是阶段侧派生/下发值——`req link / req set` 本就会把需求模式下发进 status.md；
+   *   反转前 status.md 恒压需求，导致「标了 fast 的需求所在阶段永远走 full 表」。
+   *   无关联需求（或关联需求无 mode）时 status.md 仍照旧生效（存量阶段行为逐字不变）。
    * 语义边界：`config effective` / `flow status --verbose` = **当前阶段域**（无参）；
    *   本方法显式 stageId = **任意阶段域**（flow mode --stage / 表选择）。
    * @param stageId 目标阶段 ID（缺省 = pipeline.current.stage；无该阶段 status.md → 自然回落下一层）
@@ -3410,10 +3417,7 @@ export class FlowManager {
   resolveStageWorkflowMode(stageId?: string): { value: WorkflowMode; source: ConfigSource } {
     const cascade = this.buildCascadeConfig(stageId);
     const key = 'workflow_mode';
-    if (cascade.statusOverrides[key] !== undefined) {
-      return { value: cascade.statusOverrides[key] as WorkflowMode, source: 'status.md' };
-    }
-    // ── 需求级层（stage-90 T2.2）：阶段关联需求携带的模式属性 ──
+    // ── 第 1 层：需求级（stage-90 T2.2；B1 / REQ-075 由第 2 层上移为第 1 层）阶段关联需求携带的模式属性 ──
     // 读侧宽容：缺失 / 悬空 / 非法 → 自然回落下一层（零报错）；阶段定位与 status.md 层同域（归一 + 键回退）
     // v1.5.8 / REQ-028：一个阶段可挂多个需求 —— 按 `stageRequirementIds` 声明序取**首个**携带合法模式的需求
     const reqTarget = stageId ?? this.data?.pipeline.current.stage;
@@ -3425,6 +3429,10 @@ export class FlowManager {
         return { value: reqMode, source: 'requirement' };
       }
     }
+    // ── 第 2 层：阶段 status.md 显式覆盖（需求无 mode 时仍生效——B1 不改其内部语义）──
+    if (cascade.statusOverrides[key] !== undefined) {
+      return { value: cascade.statusOverrides[key] as WorkflowMode, source: 'status.md' };
+    }
     if (cascade.configDefaults[key] !== undefined) {
       return { value: cascade.configDefaults[key] as WorkflowMode, source: 'config.yaml' };
     }
@@ -3433,6 +3441,43 @@ export class FlowManager {
       return { value: cascade.profileDefaults[key] as WorkflowMode, source: 'profile.yaml' };
     }
     return { value: DEFAULT_CONFIG.workflow_mode as WorkflowMode, source: 'builtin' };
+  }
+
+  /**
+   * B1 / REQ-075：`req add` 的**新需求模式播种值**（引擎层单点，命令层只取结果）。
+   * 语义：显式 `--workflow-mode` > `resolveStageWorkflowMode(目标阶段)`（单点委托，禁第二套层序）。
+   * 为什么放在引擎层而不在 `src/commands/req.ts` 内联：REQ-090 / T-C5′ 把
+   * `resolveStageWorkflowMode` 列为命令层禁止串（「模式解析单点在引擎与 FlowManager」），
+   * 内联会打破该静态边界；因此命令层只调本方法、不持层序。
+   * 降级（风险表 §2.4）：目标阶段未注册 / 解析抛错 → `undefined`（调用方据此不写字段），
+   * 绝不让 `req add` 失败。
+   * @param input.explicit 命令层显式声明（`--workflow-mode`），优先于任何解析
+   * @param input.stageId 命令层 `--stage` 原值（短名/全名均可）；缺省 = 当前阶段域
+   * @returns 应落盘的 `workflow_mode`；`undefined` = 不写该字段
+   */
+  seedNewRequirementWorkflowMode(
+    input: { explicit?: WorkflowMode; stageId?: string } = {},
+  ): WorkflowMode | undefined {
+    if (input.explicit !== undefined) {
+      return input.explicit;
+    }
+    try {
+      if (input.stageId === undefined) {
+        // 无目标阶段 → 当前阶段域（与 `config effective` / `flow status` 同域）
+        return this.resolveStageWorkflowMode().value;
+      }
+      const normalized = normalizeStageId(input.stageId);
+      const stageKey = normalized !== null && this.data?.stages?.[normalized] !== undefined
+        ? normalized
+        : input.stageId;
+      // 未注册阶段：解析器会落到 config/builtin（与该阶段域无关），属误导性播种 → 不写
+      if (this.data?.stages?.[stageKey] === undefined) {
+        return undefined;
+      }
+      return this.resolveStageWorkflowMode(stageKey).value;
+    } catch {
+      return undefined;
+    }
   }
 
   /** 查找 status.md 的路径（三级回退：plan/{series}/ 精确 → plan 递归 → stages 兜底） */

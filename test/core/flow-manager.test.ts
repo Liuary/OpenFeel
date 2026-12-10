@@ -6075,10 +6075,17 @@ describe('stage-90：需求级模式层（解析链第 2 层）', () => {
     expect(r).toEqual({ value: 'fast', source: 'requirement' });
   });
 
-  it('T90-REQ-2：被阶段显式覆盖（status.md full + 需求 fast → status.md 优先）', () => {
+  it('T90-REQ-2（B1 反转）：需求 fast + status.md full → 需求优先 source=requirement', () => {
     writeStatus('full');
     writeProjectConfig('defaults:\n  workflow_mode: fast\n');
     const r = makeMgr({ linked: true, reqMode: 'fast' }).resolveStageWorkflowMode(STAGE);
+    expect(r).toEqual({ value: 'fast', source: 'requirement' });
+  });
+
+  it('T90-REQ-2b（B1）：需求无 mode → status.md 仍为第二层（不被 config 压过）', () => {
+    writeStatus('full');
+    writeProjectConfig('defaults:\n  workflow_mode: fast\n');
+    const r = makeMgr({ linked: true }).resolveStageWorkflowMode(STAGE);
     expect(r).toEqual({ value: 'full', source: 'status.md' });
   });
 

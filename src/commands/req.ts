@@ -301,11 +301,19 @@ export function registerReqCommand(program: Command): void {
         // 否则归档过的 ID 会被复用（本仓 v1.5.8 归档 REQ-025~030 后计数器停在 24）。
         raiseRequirementSeqFloor(data, archivedRequirementMaxSeq(process.cwd()));
         // 运行期值域由引擎单点判定（命令层零校验）；priority / workflow_mode 断言仅编译期
+        // B1 / REQ-075：需求成为模式裁决的唯一源（requirement > status.md > config）——
+        // 未显式给 `--workflow-mode` 时把**解析值**当场播种落盘，避免新需求随后续阶段漂移
+        // （否则一个 full 阶段开出的需求会永久压住该阶段的 fast 关联需求）。
+        // 解析/播种判定留在引擎层（REQ-090 / T-C5′：命令层不自持模式层序），本层只传显式值与阶段原值；
+        // 引擎降级（阶段未注册 / 解析失败）时返回 undefined → 不写字段，绝不让 add 失败（方案 §2.4）。
         const created = addRequirement(data, {
           title,
           target_version: options.targetVersion,
           priority: options.priority as RequirementPriority | undefined,
-          workflow_mode: options.workflowMode as WorkflowMode | undefined,
+          workflow_mode: mgr.seedNewRequirementWorkflowMode({
+            explicit: options.workflowMode as WorkflowMode | undefined,
+            stageId: options.stage,
+          }),
         });
         // v1.5.23 / REQ-043（六期反馈 #1）：一次开单 + 认领 + 关联
         // v1.6.0 / REV-013：claim / advance 都**显式传项目根**（不靠 cwd 推导）——

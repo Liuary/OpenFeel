@@ -66,7 +66,9 @@ function buildCanonicalFields(raw: StatusFields): CanonicalStatusFields {
     reviewAgent: raw['当前责任 Agent'] ?? null,
     previousReviewAgent: raw['上一责任 Agent'] ?? null,
     updatedAt: raw['更新时间'] ?? null,
-    workflowMode: raw['工作模式'] ?? null,
+    // B1 / REQ-075：权威键是「工作流模式」（stage 写路径与级联解析都用它）；
+    // 旧版 status.md 只写「工作模式」，故缺失时回退旧键（否则输出错键值 manual 而原文是 fast）
+    workflowMode: raw['工作流模式'] ?? raw['工作模式'] ?? null,
     raw,
   };
 }

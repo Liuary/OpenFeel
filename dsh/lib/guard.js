@@ -3973,6 +3973,19 @@ export const UNDECIDABLE_WRITE_HINTS = Object.freeze({
     '\\windows\\', '\\program files', '\\programdata\\',
     '/etc/', '/usr/', '/bin/', '/sbin/', '/var/log/', '/opt/',
   ]),
+  /**
+   * 解释器 / 命令运行器（REQ-077 T2）：执行脚本或内联代码即可落盘。
+   *
+   * 为什么单列：`python s.py` / `node root.mjs` 这类命令的**脚本内容不可见**
+   * （分类为 undecidable），但执行后真的会写文件。若只按「命令词」判写特征，
+   * 它们会被静默 allow、0 行审计 —— 那是本批自己引入的审计盲区。
+   */
+  interpreters: Object.freeze([
+    'python', 'python3', 'py', 'node', 'deno', 'bun',
+    'sh', 'bash', 'zsh', 'pwsh', 'powershell', 'npx', 'uvx',
+  ]),
+  /** 内联代码开关：出现即视为「执行代码」（脚本路径不可见也一样会写）。 */
+  inlineFlags: Object.freeze(['-e', '-c', '--eval', '-m', '-command']),
 });
 
 /** 命令词预编译（模块加载时一次，运行时零分配）。 */
@@ -3982,6 +3995,119 @@ const UNDECIDABLE_COMMAND_PATTERNS = UNDECIDABLE_WRITE_HINTS.commands.map(
 
 /** `git` 的写类子命令（只读子命令不在内：`git status` / `git log` 必须为 false）。 */
 const UNDECIDABLE_GIT_WRITE_PATTERN = /(?:^|[\s;&|(){}])git\s+(?:reset|clean|checkout|restore|stash|apply|merge|rebase|pull|push|branch|tag|config|rm|mv|add|commit)\b/;
+
+/** 解释器集合与内联代码开关（预编译，避免每条命令重建 Set）。 */
+const UNDECIDABLE_INTERPRETERS = new Set(UNDECIDABLE_WRITE_HINTS.interpreters);
+const UNDECIDABLE_INLINE_FLAGS = new Set(UNDECIDABLE_WRITE_HINTS.inlineFlags);
+
+/**
+ * 把 shell 命令切成 token（`;` `&` `|` 与括号作为段分隔符）。
+ *
+ * 只服务于「解释器 + 脚本/内联代码」判定，不追求 shell 解析器级保真：
+ * 引号内文本整体保留成一个 token，并带 `quoted` 标记 —— 解释器**名字**必须来自
+ * 非引号 token（否则 `Select-String -Pattern 'node'` 会被误判成执行 node）。
+ *
+ * @param {string} command
+ * @returns {Array<{ value: string, quoted: boolean } | '|SEP|'>}
+ */
+function tokenizeShellCommand(command) {
+  /** @type {Array<{ value: string, quoted: boolean } | '|SEP|'>} */
+  const tokens = [];
+  let current = '';
+  let quoted = false;
+  let quote = '';
+  const flush = () => {
+    if (current !== '') {
+      tokens.push({ value: current, quoted });
+      current = '';
+      quoted = false;
+    }
+  };
+  for (const char of command) {
+    if (quote !== '') {
+      if (char === quote) quote = '';
+      else current += char;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      quoted = true;
+      continue;
+    }
+    if (/\s/.test(char)) {
+      flush();
+      continue;
+    }
+    if (char === ';' || char === '&' || char === '|' || char === '(' || char === ')') {
+      flush();
+      tokens.push('|SEP|');
+      continue;
+    }
+    current += char;
+  }
+  flush();
+  return tokens;
+}
+
+/**
+ * 去掉引号内文本（仅供「命令词 / cmdlet / 系统目录 / git 子命令」这些按文本
+ * 匹配的写特征使用）：`Select-String -Pattern 'git commit'` / `-Pattern 'node'`
+ * 不该把纯读命令变成写特征。解释器判定另走 token（保留 `quoted` 标记）。
+ *
+ * @param {string} command
+ * @returns {string}
+ */
+function stripQuotedSegments(command) {
+  return command.replace(/"[^"]*"|'[^']*'/g, "''");
+}
+
+/**
+ * 解释器执行脚本 / 内联代码 → 写特征（REQ-077 T2）。
+ *
+ * 判定规则（按段扫描，`&&` / `;` / `|` 之后重新开始）：
+ * 1. 段内出现**未被引号包住**的解释器 token；
+ * 2. 其后的参数里出现 `-e` / `-c` / `--eval` / `-m` / `-Command`（或 `--eval=`）→ 写特征；
+ * 3. 否则出现第一个**非 flag 位置参数**（脚本路径 / 包名）→ 写特征；
+ * 4. 例外一：`node --check <file>` 只做语法解析、**不执行**脚本 → 不算写特征；
+ * 5. 例外二：`node <...>/bin/openfeel.js` 与 `npx openfeel` —— 写动词已由上游
+ *    `matchOpenFeelWrite` 拦截（`openfeel` 写子命令走 deny），这里不再算 undecidable 写特征，
+ *    避免把 `node bin/openfeel.js flow status` 这类纯读诊断重新变成 warn。
+ *
+ * @param {string} text 已小写化的整条命令
+ * @returns {boolean}
+ */
+function hasInterpreterWriteHint(text) {
+  /** @type {Array<Array<{ value: string, quoted: boolean }>>} */
+  let segment = [];
+  const segments = [segment];
+  for (const token of tokenizeShellCommand(text)) {
+    if (token === '|SEP|') {
+      segment = [];
+      segments.push(segment);
+      continue;
+    }
+    segment.push(token);
+  }
+  for (const tokens of segments) {
+    const index = tokens.findIndex((token) => !token.quoted && UNDECIDABLE_INTERPRETERS.has(token.value));
+    if (index === -1) continue;
+    const interpreter = tokens[index].value;
+    const args = tokens.slice(index + 1);
+    if (args.some((token) => UNDECIDABLE_INLINE_FLAGS.has(token.value) || token.value.startsWith('--eval='))) {
+      return true;
+    }
+    // `node --check x.js`：只解析不执行（连副作用都没有）→ 不是写特征。
+    if (interpreter === 'node' && args.some((token) => token.value === '--check')) continue;
+    const positional = args.find((token) => !token.value.startsWith('-'));
+    if (positional === undefined) continue;
+    // 例外二（见函数注释）：openfeel 自己的写动词由上游 deny 通道负责。
+    if (interpreter === 'node' && /bin[\\/]openfeel\.js$/i.test(positional.value)) continue;
+    if (interpreter === 'npx' && positional.value === 'openfeel') continue;
+    return true;
+  }
+  return false;
+}
+
 
 /**
  * 判定一条**无法静态判定**的 shell 命令是否带写特征（REQ-077 B3a 的纯函数）。
@@ -3997,11 +4123,22 @@ const UNDECIDABLE_GIT_WRITE_PATTERN = /(?:^|[\s;&|(){}])git\s+(?:reset|clean|che
 export function hasWriteHint(command) {
   if (typeof command !== 'string' || command.trim() === '') return false;
   const text = command.toLowerCase();
-  // 句柄复制（`2>&1` / `>&2`）不是落盘重定向：先剔除，否则纯读命令会被误判成写。
-  const redirects = text.replace(/2\s*>&\s*1/g, ' ').replace(/\s*>&\s*2/g, ' ');
+  // 唯一例外（REQ-077 T2）：openfeel 自身入口脚本先剔除 —— 它的写动词由上游
+  // `matchOpenFeelWrite` 走 deny 通道；若保留在文本里，`/bin/` 系统目录规则会把
+  // `node ./bin/openfeel.js flow status` 误判成写特征（纯读诊断被重新变 warn）。
+  const hintText = text
+    .replace(/(?:^|[\s;&|(){}])node\s+\S*bin[\\/]openfeel\.js\b/g, ' ')
+    .replace(/(?:^|[\s;&|(){}])npx\s+(?:--\S+\s+)*openfeel\b/g, ' ');
+  // 引号内文本不参与「命令词」匹配（`-Pattern 'node'` / `'git commit'` 是纯读参数）。
+  const patternText = stripQuotedSegments(hintText);
+  // 句柄复制 / 空设备重定向不是落盘写：`2>&1`、`>&2`、`> $null`、`> NUL`、`> /dev/null`。
+  const redirects = patternText
+    .replace(/(?:^|[\s;&|(){}])[0-9]?\s*>\s*(?:\$null|nul|\/dev\/null)\b/g, ' ')
+    .replace(/2\s*>&\s*1/g, ' ')
+    .replace(/\s*>&\s*2/g, ' ');
   // `>` / `>>` 落盘重定向（排除 `->`、`=>`、`>=`、`>>&` 等非重定向形态）。
   if (/(^|[^&<>=!-])>>?(?![&=])/.test(redirects)) return true;
-  const padded = ` ${text} `;
+  const padded = ` ${patternText} `;
   for (const word of UNDECIDABLE_WRITE_HINTS.cmdlets) {
     if (padded.includes(word)) return true;
   }
@@ -4009,9 +4146,11 @@ export function hasWriteHint(command) {
     if (padded.includes(dir)) return true;
   }
   for (const pattern of UNDECIDABLE_COMMAND_PATTERNS) {
-    if (pattern.test(text)) return true;
+    if (pattern.test(patternText)) return true;
   }
-  if (UNDECIDABLE_GIT_WRITE_PATTERN.test(text)) return true;
+  if (UNDECIDABLE_GIT_WRITE_PATTERN.test(patternText)) return true;
+  // 解释器 + 脚本/内联代码（REQ-077 T2）：脚本内容不可见，但执行即可能落盘 → 保留审计。
+  if (hasInterpreterWriteHint(hintText)) return true;
   return false;
 }
 

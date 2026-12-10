@@ -38,6 +38,12 @@ export const DISPATCH_RETENTION_MS = 24 * 60 * 60_000;
 /** 台账行数上限（超出只保留最近 200 行）。 */
 export const DISPATCH_MAX_RECORDS = 200;
 
+/** 闭环 summary 首行的判定词（REQ-077 B3a：父级只解析首行判定）。 */
+export const CLOSING_DECISION_WORDS = Object.freeze(['done', 'failed', 'blocked']);
+
+/** 闭环 summary 首行的中文判定词（与英文判定词等价，大小写不敏感）。 */
+export const CLOSING_DECISION_WORDS_ZH = Object.freeze(['完成', '失败', '阻塞']);
+
 /** 去重窗口（同 `leadSessionId+taskId+goal` 5 分钟内视为重复）。 */
 export const DISPATCH_DEDUP_WINDOW_MS = 5 * 60_000;
 
@@ -98,6 +104,38 @@ function normalizeClosing(raw) {
     durationMs,
     summary: asString(raw.summary),
   };
+}
+
+/**
+ * 闭环 summary 的**首行判定契约**（v1.8.0 / REQ-077 B3a）。
+ *
+ * 父级（lead）不该读整段自由文本才知道派发成败：`closing.status` 已是机读的
+ * done/failed，但 `summary` 才是回传结论。契约 = `summary` **首行**以判定词开头：
+ * `done:` / `failed:` / `blocked:`（也接受首词就是 done / failed / blocked，或中文
+ * 「完成 / 失败 / 阻塞」）。不满足 → `closeDispatch` 拒绝写入并给出可操作提示。
+ *
+ * @param {string} summary
+ * @returns {boolean}
+ */
+export function isClosingSummaryCompliant(summary) {
+  if (typeof summary !== 'string') return false;
+  const firstLine = summary.split(/\r?\n/, 1)[0]?.trim() ?? '';
+  if (firstLine === '') return false;
+  if (/^(?:done|failed|blocked)\b/i.test(firstLine)) return true;
+  return CLOSING_DECISION_WORDS_ZH.some((word) => firstLine.startsWith(word));
+}
+
+/**
+ * 不满足首行判定契约时的可操作提示（服务端原文，直接可粘贴修复）。
+ *
+ * @param {'done'|'failed'} status
+ * @returns {string}
+ */
+export function closingSummaryHint(status) {
+  const word = status === 'failed' ? 'failed' : 'done';
+  return `closing.summary 首行必须以判定词开头（${word}: 或 done/failed/blocked/完成/失败/阻塞）。`
+    + `例如：\`${word}: 已合并提交 abc123，4 项验收全绿\`。`
+    + `请在 summary 前补 \`${word}: \` 后重试（本次未写入台账）。`;
 }
 
 /**
@@ -277,6 +315,9 @@ function readRawLedgerLines(projectPath) {
  *   `ts` / `closing` / `closedAt` 都不二次改写（`durationMs` 未显式给出时沿用既有值，
  *   避免「重复调用 = 耗时变大」）；
  * - `durationMs` 缺省 = `now - Date.parse(ts)`（非负整数；ts 不可解析 → 0）；
+ * - **首行判定契约（REQ-077 B3a）**：`summary` 首行必须以 `done:` / `failed:` /
+ *   `blocked:` 开头（或首词就是 done / failed / blocked / 完成 / 失败 / 阻塞）。
+ *   不满足 → `{ ok:false, code:'summary_contract', hint }` 且**零写盘**（提示可粘贴）；
  * - 未知 id → `{ ok:false, code:'not_found' }` 且**零写盘**；status 非法 → `invalid_closing`。
  *
  * @param {string} projectPath
@@ -284,7 +325,7 @@ function readRawLedgerLines(projectPath) {
  * @param {{ status?: 'done'|'failed', artifacts?: string[], durationMs?: number, summary?: string }} closing
  * @param {{ now?: number }} [options] `now` 注入便于单测（缺省 `Date.now()`）
  * @returns {{ ok: true, dispatchId: string, closedAt: string, changed: boolean, path: string }
- *   | { ok: false, code: 'not_found'|'invalid_closing', path: string }}
+ *   | { ok: false, code: 'not_found'|'invalid_closing'|'summary_contract', hint?: string, path: string }}
  */
 export function closeDispatch(projectPath, dispatchId, closing = {}, options = {}) {
   const file = dispatchLedgerPath(projectPath);
@@ -326,6 +367,16 @@ export function closeDispatch(projectPath, dispatchId, closing = {}, options = {
         : 0;
   const next = normalizeClosing({ ...closing, durationMs });
   if (next === undefined) return { ok: false, code: 'invalid_closing', path: file };
+
+  // REQ-077 B3a：首行判定契约。不满足即拒绝（零写盘），并给可直接粘贴的修复提示。
+  if (!isClosingSummaryCompliant(next.summary)) {
+    return {
+      ok: false,
+      code: 'summary_contract',
+      hint: closingSummaryHint(next.status),
+      path: file,
+    };
+  }
 
   const sameClosing = existing !== undefined && JSON.stringify(existing) === JSON.stringify(next);
   if (sameClosing && existingClosedAt !== '') {

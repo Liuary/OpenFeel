@@ -3939,6 +3939,82 @@ function inspectCommitBookkeeping(resolvedCwd, baseDir = resolvedCwd) {
   return { ok: offenders.length === 0, offenders };
 }
 
+/* ────────────────── 第 4 类写特征（v1.8.0 / REQ-077 B3a） ────────────────── */
+
+/**
+ * 第 4 类（`undecidable`）里「看起来会写」的特征词（REQ-077 B3a）。
+ *
+ * 为什么要这份名单：本仓 `.openfeel/log/guard-audit.jsonl` 里 53% 的行是
+ * `kind=undecidable` 的 `warn`（`Select-String` / `cd` / `node bin/openfeel.js` /
+ * `git status` 这类纯读），而第 4 类**默认本来就是告警放行**——纯读也落一条
+ * warn 只制造噪声，会把 `deny` 这条唯一硬信号淹没。B3a 起只有**命中写特征**
+ * 的 undecidable 才落审计 + stderr；未命中的纯读只 `recordDecision('allow',
+ * {reason:'shell-undecidable-silent'})`（进既有 guard-state 汇总，不新增文件/字段）。
+ *
+ * 保守原则：拿不准就**加**（多一条 warn 无伤），绝不把写类命令静默掉。
+ * `deny` 与文件写入（write/edit）的审计与此无关，一条不少。
+ */
+export const UNDECIDABLE_WRITE_HINTS = Object.freeze({
+  /** 命令词：只有出现在分隔符之后才算（避免 `perl` 里的 `rm` 之类子串误判）。 */
+  commands: Object.freeze([
+    'rm', 'rmdir', 'rd', 'del', 'erase', 'mv', 'move', 'cp', 'copy',
+    'mkdir', 'md', 'touch', 'sudo', 'chmod', 'chown', 'tee', 'dd', 'truncate',
+    'ln', 'patch', 'install', 'tar', 'unzip', '7z', 'expand', 'expand-archive',
+    'pip', 'pip3', 'apt', 'apt-get', 'brew', 'choco', 'winget', 'scoop',
+  ]),
+  /** PowerShell cmdlet / 参数：子串命中即算写（`Remove-Item` 等大小写不敏感）。 */
+  cmdlets: Object.freeze([
+    'remove-item', 'move-item', 'copy-item', 'rename-item', 'new-item',
+    'set-content', 'add-content', 'clear-content', 'set-item', 'out-file',
+    'tee-object', 'start-process', '-outfile', '-destination',
+  ]),
+  /** 系统目录（写到这里一定是 mutation）。 */
+  systemDirs: Object.freeze([
+    '\\windows\\', '\\program files', '\\programdata\\',
+    '/etc/', '/usr/', '/bin/', '/sbin/', '/var/log/', '/opt/',
+  ]),
+});
+
+/** 命令词预编译（模块加载时一次，运行时零分配）。 */
+const UNDECIDABLE_COMMAND_PATTERNS = UNDECIDABLE_WRITE_HINTS.commands.map(
+  (word) => new RegExp(`(?:^|[\\s;&|(){}])${word}(?=$|[\\s;&|(){}])`),
+);
+
+/** `git` 的写类子命令（只读子命令不在内：`git status` / `git log` 必须为 false）。 */
+const UNDECIDABLE_GIT_WRITE_PATTERN = /(?:^|[\s;&|(){}])git\s+(?:reset|clean|checkout|restore|stash|apply|merge|rebase|pull|push|branch|tag|config|rm|mv|add|commit)\b/;
+
+/**
+ * 判定一条**无法静态判定**的 shell 命令是否带写特征（REQ-077 B3a 的纯函数）。
+ *
+ * 只在 `undecidableShell` 的 warn 分支里使用：命中 → 保持「审计 + stderr」，
+ * 未命中 → 静默放行（不落 audit）。测试钉死矩阵：只读命令（`Get-Content` /
+ * `Select-String` / `git status`）必须 false，`Remove-Item` / `rm -rf` / `> C:\x`
+ * 必须 true。
+ *
+ * @param {string} command
+ * @returns {boolean}
+ */
+export function hasWriteHint(command) {
+  if (typeof command !== 'string' || command.trim() === '') return false;
+  const text = command.toLowerCase();
+  // 句柄复制（`2>&1` / `>&2`）不是落盘重定向：先剔除，否则纯读命令会被误判成写。
+  const redirects = text.replace(/2\s*>&\s*1/g, ' ').replace(/\s*>&\s*2/g, ' ');
+  // `>` / `>>` 落盘重定向（排除 `->`、`=>`、`>=`、`>>&` 等非重定向形态）。
+  if (/(^|[^&<>=!-])>>?(?![&=])/.test(redirects)) return true;
+  const padded = ` ${text} `;
+  for (const word of UNDECIDABLE_WRITE_HINTS.cmdlets) {
+    if (padded.includes(word)) return true;
+  }
+  for (const dir of UNDECIDABLE_WRITE_HINTS.systemDirs) {
+    if (padded.includes(dir)) return true;
+  }
+  for (const pattern of UNDECIDABLE_COMMAND_PATTERNS) {
+    if (pattern.test(text)) return true;
+  }
+  if (UNDECIDABLE_GIT_WRITE_PATTERN.test(text)) return true;
+  return false;
+}
+
 /**
  * 生成守卫。
  *
@@ -4159,6 +4235,14 @@ export function createOpenFeelGuard(options = {}) {
             `OpenFeel 写入门禁：无法静态判定 shell 命令的写入目标（${detail}）。OPENFEEL_SHELL_GATE=strict 下第 4 类也拒绝 —— 请改用 write/edit，或把目标写成字面量路径。`,
             `OpenFeel write guard: cannot statically resolve the write target of this shell command (${detail}). Under OPENFEEL_SHELL_GATE=strict class 4 is denied too: use write/edit, or spell the target as a literal path.`,
           );
+        }
+        // REQ-077 B3a：第 4 类默认就是**告警放行**，纯读命令再落一条 warn 只是噪声
+        // （实测审计里 53% 是这类行）。只有命中写特征才保留审计 + stderr；纯读只
+        // 记一次 allow（进既有 guard-state 汇总出口），**不落 audit、不写 stderr**。
+        // 注意：`deny`（上面的 strict 分支）与本函数之外的写类 mutation 审计一条不少。
+        if (!hasWriteHint(command)) {
+          recordDecision('allow', { reason: 'shell-undecidable-silent', paths });
+          return undefined;
         }
         recordShellAudit({ event: 'guard_shell_unresolved', decision: 'warn', reason, paths });
         recordDecision('warn', { reason, paths });

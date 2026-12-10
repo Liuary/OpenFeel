@@ -16,7 +16,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 
 import { readPreflightInfo } from './preflight.js';
@@ -381,6 +381,9 @@ export class FeelCli {
       }
     });
 
+    // v1.8.0 / REQ-077 B3a：行为度量（默认**关闭**，零行为变化）。
+    // 只有 `OPENFEEL_TOOL_METRICS=1` 时才追加一行；写失败静默，绝不阻断工具调用。
+    recordToolCallMetric(result, args, cwd, env);
     return result;
   }
 
@@ -575,6 +578,44 @@ export class FeelCli {
       code: isInternal ? 'FEEL_CLI_INTERNAL' : 'FEEL_CLI_REFUSED',
       detail: isRecord(doc) && typeof doc.error === 'string' ? { ...context, legacyError: doc.error } : context,
     });
+  }
+}
+
+/* ────────────────────────── 行为度量（REQ-077 B3a） ────────────────────────── */
+
+/**
+ * 单次 CLI 调用的行为计数出口（v1.8.0 / REQ-077 B3a）。
+ *
+ * 「每收口一条需求用了多少次 feel_*」是唯一无法从既有产物取到的度量
+ * （见 `.openfeel/tmp/fast-tax/02-方案.md` §8）。这里在**每次** CLI 调用完成后
+ * 追加一行到 `<cwd>/.openfeel/log/tool-calls.jsonl`：
+ * `{ts, argv: args[0..1], code, durationMs}`。
+ *
+ * 纪律：
+ * - **默认关**：`OPENFEEL_TOOL_METRICS !== '1'` 时直接 return（零写盘、零异常）；
+ * - 写盘包 try/catch 静默失败——度量是观测手段，不得拖垮工具调用（只读沙箱同理）。
+ *
+ * @param {{ code: number, durationMs: number }} result
+ * @param {string[]} args 业务参数（不含全局选项与可执行文件）
+ * @param {string | undefined} cwd 本次调用的工作目录
+ * @param {Record<string, string|undefined>} env 子进程环境（已合并 this.env）
+ * @returns {void}
+ */
+function recordToolCallMetric(result, args, cwd, env) {
+  if (env?.OPENFEEL_TOOL_METRICS !== '1') return;
+  try {
+    const base = typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd();
+    const dir = join(base, '.openfeel', 'log');
+    mkdirSync(dir, { recursive: true });
+    const entry = {
+      ts: new Date().toISOString(),
+      argv: args.slice(0, 2),
+      code: result.code,
+      durationMs: result.durationMs,
+    };
+    appendFileSync(join(dir, 'tool-calls.jsonl'), `${JSON.stringify(entry)}\n`, 'utf-8');
+  } catch {
+    /* 度量写失败静默：观测不得阻断主流程 */
   }
 }
 

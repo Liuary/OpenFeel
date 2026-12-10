@@ -2037,7 +2037,7 @@ export function createTools(context) {
   const feelDispatch = {
     name: 'feel_dispatch',
     description:
-      '派发台账：把「派给谁、派什么、允许写哪些文件」记进 `.openfeel/dev/dispatch.jsonl`（一行一条 JSON，字段见 plan §5.4）。action=record 记录一次派发（同 `leadSessionId+taskId+goal` 5 分钟内去重，返回既有 `dispatchId`）；action=finish 按 `dispatchId` **原地补写**闭环字段 `closing{status,artifacts,durationMs,summary}` + 顶层 `closedAt`（行数/行序不变，重复 finish 内容相同 → 幂等 `changed:false`，未知 id → 报错）；action=list 读最近 20 条。该文件受 guard 保护：只能经本工具写入，`write`/`edit`/shell 直写会被拒绝。台账是**提示级观测**（不做硬拦），`feel_status.dispatch` 汇总 `required / total / sincePhase / open / closedRatio / missingRoles / records`。',
+      '派发台账：把「派给谁、派什么、允许写哪些文件」记进 `.openfeel/dev/dispatch.jsonl`（一行一条 JSON，字段见 plan §5.4）。action=record 记录一次派发（同 `leadSessionId+taskId+goal` 5 分钟内去重，返回既有 `dispatchId`）；action=finish 按 `dispatchId` **原地补写**闭环字段 `closing{status,artifacts,durationMs,summary}` + 顶层 `closedAt`（行数/行序不变，重复 finish 内容相同 → 幂等 `changed:false`，未知 id → 报错）；**finish 的 `summary` 首行必须以判定词开头**（`done:` / `failed:` / `blocked:`，或首词 done/failed/完成/失败/阻塞），否则拒绝且零写盘；action=list 读最近 20 条。该文件受 guard 保护：只能经本工具写入，`write`/`edit`/shell 直写会被拒绝。台账是**提示级观测**（不做硬拦），`feel_status.dispatch` 汇总 `required / total / sincePhase / open / closedRatio / missingRoles / records`。',
     parameters: {
       action: stringEnum(['record', 'finish', 'list'], '操作。', { required: true }),
       target_agent: string('目标子 agent 名（如 executor-a-cli）。record 必需。'),
@@ -2048,7 +2048,7 @@ export function createTools(context) {
       dispatch_id: string('要闭合的派发 ID（如 d-0001）。finish 必需。'),
       status: stringEnum(['done', 'failed'], '闭合状态：done=完成，failed=失败。finish 必需。'),
       artifacts: stringArray('本次派发产出的文件 / 证据（finish 写入 closing.artifacts[]）。'),
-      summary: string('一句话结论（finish 写入 closing.summary；≤10 行回报摘要）。'),
+      summary: string('一句话结论（finish 写入 closing.summary；≤10 行回报摘要）。**首行必须以判定词开头**：`done:` / `failed:` / `blocked:`（或首词 done/failed/完成/失败/阻塞）；否则 finish 拒绝且零写盘。'),
       stage: string('阶段 ID（可选；缺省取当前活跃阶段，读一次 flow next）。'),
       phase: string('相位（可选；缺省取当前阶段相位）。'),
       project: string('项目根目录。'),
@@ -2115,16 +2115,22 @@ export function createTools(context) {
             summary: typeof args.summary === 'string' ? args.summary : '',
           });
           if (result.ok !== true) {
-            throw new FeelError(
-              result.code === 'not_found'
-                ? `未找到派发 ${dispatchId}（${DISPATCH_LEDGER_REL_PATH} 无此 dispatchId；先 record 再 finish）。`
-                : `闭合参数非法（${result.code}）；status 必须是 done / failed。`,
-              {
-                kind: 'refusal',
-                code: result.code === 'not_found' ? 'FEEL_DISPATCH_NOT_FOUND' : 'FEEL_INVALID_ARGUMENT',
-                detail: { dispatchId, code: result.code },
+            // REQ-077 B3a：summary 首行判定契约被违反时，把可粘贴的修复提示原样回传。
+            const summaryContract = result.code === 'summary_contract';
+            const message = result.code === 'not_found'
+              ? `未找到派发 ${dispatchId}（${DISPATCH_LEDGER_REL_PATH} 无此 dispatchId；先 record 再 finish）。`
+              : summaryContract
+                ? `派发 ${dispatchId} 未闭合：${result.hint ?? 'closing.summary 首行必须以判定词开头。'}`
+                : `闭合参数非法（${result.code}）；status 必须是 done / failed。`;
+            throw new FeelError(message, {
+              kind: summaryContract ? 'usage' : 'refusal',
+              code: result.code === 'not_found' ? 'FEEL_DISPATCH_NOT_FOUND' : 'FEEL_INVALID_ARGUMENT',
+              detail: {
+                dispatchId,
+                code: result.code,
+                ...(summaryContract ? { hint: result.hint } : {}),
               },
-            );
+            });
           }
           return envelope(action, async () => ({
             data: { ok: true, dispatchId: result.dispatchId, closedAt: result.closedAt, changed: result.changed },

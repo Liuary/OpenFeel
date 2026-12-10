@@ -15,11 +15,12 @@ vi.mock('node:os', async (importOriginal) => {
 });
 
 // mock child_process：owner 缺省链用例共用（避免真实 git 调用）
+// v1.8.0 / REQ-076 B2：`req verify/complete --command` 走真实 spawnSync，必须保留 actual（只替换 exec*）
 const mockedChild = vi.hoisted(() => ({ execSync: vi.fn(), execFileSync: vi.fn() }));
-vi.mock('node:child_process', () => ({
-  execSync: mockedChild.execSync,
-  execFileSync: mockedChild.execFileSync,
-}));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, execSync: mockedChild.execSync, execFileSync: mockedChild.execFileSync };
+});
 
 import { Command, CommanderError } from 'commander';
 import { registerReqCommand } from '../../src/commands/req.js';
@@ -1221,7 +1222,7 @@ describe('req 命令组（stage-82）', () => {
     expect(err()).toContain('flow.json 未初始化');
   });
 
-  it('T-C3 help 键双向逐键断言（108 键）：正向 hasKey + 反向命令树 ⊆ 期望 + applyHelpI18n 生效', async () => {
+  it('T-C3 help 键双向逐键断言（115 键）：正向 hasKey + 反向命令树 ⊆ 期望 + applyHelpI18n 生效', async () => {
     const EXPECTED = [
       'help.req',
       'help.req.add', 'help.req.add.argtitle', 'help.req.add.targetVersion', 'help.req.add.priority', 'help.req.add.workflowMode',
@@ -1253,6 +1254,8 @@ describe('req 命令组（stage-82）', () => {
       'help.req.review.note', 'help.req.review.independent', 'help.req.review.self',
       'help.req.verify', 'help.req.verify.argid', 'help.req.verify.result', 'help.req.verify.kind',
       'help.req.verify.by', 'help.req.verify.note', 'help.req.verify.evidence',
+      // v1.8.0 / REQ-076 B2：--command（真跑验证命令）
+      'help.req.verify.command',
       // v1.5.8 / REQ-030：需求随版本归档 + 发布门 / 顺延
       'help.req.list.includeArchived',
       'help.req.release-check', 'help.req.release-check.argversion', 'help.req.release-check.json',
@@ -1267,6 +1270,8 @@ describe('req 命令组（stage-82）', () => {
       'help.req.complete.force',
       // v1.6.1 / REQ-063 A63.3：complete --json
       'help.req.complete.json',
+      // v1.8.0 / REQ-076 B2：--command（真跑验证命令）
+      'help.req.complete.command',
       // v1.6.0 / stage-132 T2：req body（需求正文唯一写入口）
       'help.req.body', 'help.req.body.argid', 'help.req.body.section', 'help.req.body.text',
       'help.req.body.file', 'help.req.body.append', 'help.req.body.replace', 'help.req.body.json',
@@ -1274,7 +1279,7 @@ describe('req 命令组（stage-82）', () => {
       'help.req.body.from',
       'help.req.plan', 'help.req.plan.argid', 'help.req.plan.force', 'help.req.plan.json',
     ];
-    expect(EXPECTED).toHaveLength(113);
+    expect(EXPECTED).toHaveLength(115);
 
     // ① 正向：zh / en 双侧 hasKey
     for (const k of EXPECTED) {
@@ -2497,6 +2502,90 @@ describe('stage-93 op-001 BUG-002 完成路径（CLI）', () => {
       expect(JSON.stringify(readFlow())).toBe(before);
       expect(err()).toContain('blocked');
     });
+
+    // ═══ v1.8.0 / REQ-076 B2：--command 可重放证据 + 已 done 幂等重放 ═══
+
+    /** 真跑走真实 spawnSync（本文件 mock 只替换 exec*，见顶部） */
+    const nodeCmd = (code: string): string => `"${process.execPath}" -e "${code}"`;
+    const CMD_OK = nodeCmd('process.exit(0)');
+    const CMD_FAIL = nodeCmd('process.exit(1)');
+
+    it('--command exit 0 → 收口 done 且 verification 记录 command/exitCode/digest', async () => {
+      seedReq({ status: 'in_progress', review: undefined, verification: undefined });
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-001', '--command', CMD_OK, '--kind', 'test', '--note', '命令收口']);
+      expect(process.exitCode).toBe(0);
+      const r = readFlow().requirements[0];
+      expect(r.status).toBe('done');
+      expect(r.verification).toMatchObject({
+        result: 'pass', kind: 'test', command: CMD_OK, exitCode: 0,
+      });
+      expect(r.verification.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(out()).toContain('已收口');
+    });
+
+    it('--command 非 0 退出 → exit 1 且零写盘（拒绝记录 pass）', async () => {
+      seedReq({ status: 'in_progress', review: undefined, verification: undefined });
+      const raw = flowRaw();
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-001', '--command', CMD_FAIL, '--kind', 'test', '--note', 'x']);
+      expect(process.exitCode).toBe(1);
+      expect(err()).toContain('拒绝记录 pass');
+      expect(flowRaw()).toBe(raw);                       // 逐字节零写盘
+    });
+
+    it('--result 与 --command 二选一：同给 / 都不给 → INVALID_ARGUMENT', async () => {
+      seedReq({ status: 'in_progress', review: undefined, verification: undefined });
+      let raw = flowRaw();
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-001', '--result', 'pass', '--command', CMD_OK, '--note', 'x']);
+      expect(process.exitCode).toBe(1);
+      expect(err()).toContain('互斥');
+      expect(flowRaw()).toBe(raw);
+
+      raw = flowRaw();
+      resetCapture();
+      await safeParse(['req', 'complete', 'REQ-001', '--note', 'x']);
+      expect(process.exitCode).toBe(1);
+      expect(err()).toContain('互斥');
+      expect(flowRaw()).toBe(raw);
+    });
+
+    it('已 done 同载荷重放 → changed:false + exit 0 + 逐字节零写盘；改 evidence → REQ_ALREADY_DONE + 零写盘', async () => {
+      const note = '同载荷重放';
+      const by = 'tester';
+      seedReq({
+        status: 'done',
+        review: { result: 'pass', by, at: '2026-01-01T00:00:00.000Z', note, independent: true },
+        verification: { result: 'pass', kind: 'test', by, at: '2026-01-01T00:00:00.000Z', note },
+      });
+      const replay = [
+        'req', 'complete', 'REQ-001', '--result', 'pass', '--note', note,
+        '--kind', 'test', '--by', by, '--independent', '--json',
+      ];
+      const raw = flowRaw();
+      const hashBefore = createHash('sha256').update(raw).digest('hex');
+      resetCapture();
+      await safeParse(replay);
+      expect(process.exitCode).toBe(0);
+      const okDoc = JSON.parse(out()) as Record<string, unknown>;
+      // 条件键 changed 为末位第 6 键
+      expect(Object.keys(okDoc)).toEqual(['schemaVersion', 'id', 'from', 'to', 'status', 'changed']);
+      expect(okDoc).toMatchObject({ id: 'REQ-001', from: 'done', to: 'done', status: 'done', changed: false });
+      // 幂等分支不 save：flow.json 字节与 hash 均不变
+      expect(flowRaw()).toBe(raw);
+      expect(createHash('sha256').update(flowRaw()).digest('hex')).toBe(hashBefore);
+
+      // 改 evidence（任一字段不同）→ REQ_ALREADY_DONE + exit 1 + 字节不变
+      resetCapture();
+      await safeParse([...replay.slice(0, -1), '--evidence', 'changed-evidence', '--json']);
+      expect(process.exitCode).toBe(1);
+      const failDoc = JSON.parse(out()) as Record<string, any>;
+      expect(failDoc.error.code).toBe('REQ_ALREADY_DONE');
+      expect(failDoc.error.detail.fields).toContain('verification.evidence');
+      expect(flowRaw()).toBe(raw);
+      expect(createHash('sha256').update(flowRaw()).digest('hex')).toBe(hashBefore);
+    });
   });
 
   // v1.5.25 / REQ-053：add --start 一条命令到 in_progress
@@ -2582,6 +2671,35 @@ describe('stage-93 op-001 BUG-002 完成路径（CLI）', () => {
 
       await expect(program.parseAsync(['req', 'verify', 'REQ-001', '--result', 'pass', '--by', 't', '--note', 'n'], { from: 'user' }))
         .rejects.toBeInstanceOf(CommanderError);
+    });
+
+    it('verify --command：exit 0 → 记录三字段；exit 1 → exit 1 零写盘；与 --result 互斥', async () => {
+      const nodeCmd = (code: string): string => `"${process.execPath}" -e "${code}"`;
+      const cmdOk = nodeCmd('process.exit(0)');
+      const cmdFail = nodeCmd('process.exit(1)');
+      seedReq({ status: 'in_progress', review: undefined, verification: undefined });
+      resetCapture();
+      await safeParse(['req', 'verify', 'REQ-001', '--command', cmdOk, '--kind', 'test', '--note', '命令验证']);
+      expect(process.exitCode).toBe(0);
+      const v = readFlow().requirements[0].verification;
+      expect(v).toMatchObject({ result: 'pass', kind: 'test', command: cmdOk, exitCode: 0 });
+      expect(v.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+
+      // 非 0 退出 → 拒绝记录 pass，零写盘
+      seedReq({ status: 'in_progress', review: undefined, verification: undefined });
+      const raw = flowRaw();
+      resetCapture();
+      await safeParse(['req', 'verify', 'REQ-001', '--command', cmdFail, '--kind', 'test', '--note', 'n']);
+      expect(process.exitCode).toBe(1);
+      expect(err()).toContain('拒绝记录 pass');
+      expect(flowRaw()).toBe(raw);
+
+      // --result 与 --command 同给 → INVALID_ARGUMENT
+      resetCapture();
+      await safeParse(['req', 'verify', 'REQ-001', '--result', 'pass', '--command', cmdOk, '--kind', 'test', '--note', 'n']);
+      expect(process.exitCode).toBe(1);
+      expect(err()).toContain('互斥');
+      expect(flowRaw()).toBe(raw);
     });
 
     it('done 门文案分流：未审 → 专用文案；未验 → 专用文案；齐全 → 成功', async () => {

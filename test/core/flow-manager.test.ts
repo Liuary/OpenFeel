@@ -6846,27 +6846,42 @@ describe('T5 阶段计划门（REQ-056）', () => {
     expect(mgr.getData()!.log).toHaveLength(0);
   });
 
-  it('T056.2 在办需求缺计划 / 计划占位 → 拒绝并逐条列出 REQ 号（全局口径；终态与 waived 豁免）', () => {
+  it('T056.2 本阶段关联的在办需求缺计划 / 占位 → 拒绝并逐条列出 REQ 号（关联口径；终态、waived 与未关联豁免）', () => {
     writeUnder('plan/v1/stage-01/plan.md', FILLED_STAGE_PLAN);
     writeUnder('plan/reqs/REQ-002.plan.md', '## 目标\n\n待补充\n');
     const mgr = mgrWith({
-      // 只关联 REQ-002，用于证明「关联与未关联的在办需求都在扫描范围内」
-      'stage-01': stageFixture({ requirements: [{ id: 'REQ-002' }] }),
+      // v1.8.0 / REQ-076 B2：只认本阶段关联需求（REQ-002 / REQ-003）；REQ-001 未关联 → 不参与
+      'stage-01': stageFixture({
+        requirements: [{ id: 'REQ-002' }, { id: 'REQ-003' }, { id: 'REQ-004' }, { id: 'REQ-005' }, { id: 'REQ-006' }],
+      }),
     }, [
-      reqFixture('REQ-001', 'in_progress'),   // 在办 + 未关联 + 无计划 → missing（全局口径）
+      reqFixture('REQ-001', 'in_progress'),   // 在办 + 未关联 + 无计划 → 不再阻塞（旧全量口径的推翻证据）
       reqFixture('REQ-002', 'scheduled'),     // 在办 + 已关联 + 占位计划 → unfilled
-      reqFixture('REQ-003', 'done'),          // 终态 → 豁免
-      reqFixture('REQ-004', 'in_progress', { waiver: { reason: '作废', by: 'alice', at: '2026-01-01T00:00:00Z' } }),
-      reqFixture('REQ-005', 'draft'),         // 未进入执行范围 → 豁免
+      reqFixture('REQ-003', 'in_progress'),   // 在办 + 已关联 + 无计划 → missing
+      reqFixture('REQ-004', 'done'),          // 终态 → 豁免
+      reqFixture('REQ-005', 'in_progress', { waiver: { reason: '作废', by: 'alice', at: '2026-01-01T00:00:00Z' } }),
+      reqFixture('REQ-006', 'draft'),         // 未进入执行范围 → 豁免
     ]);
     const gate = mgr.describeStagePlanGate('stage-01');
     expect(gate.stagePlanMissing).toBe(false);
     expect(gate.stagePlanUnfilled).toBe(false);
-    expect(gate.requirementsMissingPlan).toEqual(['REQ-001']);
+    expect(gate.requirementsMissingPlan).toEqual(['REQ-003']);
     expect(gate.requirementsUnfilledPlan).toEqual(['REQ-002']);
     expect(() => mgr.advanceStagePhase('stage-01', 'exec_running' as PipelinePhase, 'cli'))
-      .toThrow(/REQ-001/);
+      .toThrow(/REQ-003/);
     expect(mgr.getData()!.log).toHaveLength(0);
+
+    // 未关联在办需求单独存在（阶段无任何关联）→ 计划门恒空，推进不被卡
+    const unlinkedOnly = mgrWith({ 'stage-01': stageFixture() }, [reqFixture('REQ-001', 'in_progress')]);
+    writeUnder('plan/v1/stage-01/plan.md', FILLED_STAGE_PLAN);
+    expect(unlinkedOnly.describeStagePlanGate('stage-01')).toEqual({
+      stagePlanMissing: false,
+      stagePlanUnfilled: false,
+      requirementsMissingPlan: [],
+      requirementsUnfilledPlan: [],
+    });
+    expect(unlinkedOnly.advanceStagePhase('stage-01', 'exec_running' as PipelinePhase, 'cli')).toBe(false);
+    expect(unlinkedOnly.getData()!.stages['stage-01'].phase).toBe('exec_running');
   });
 
   it('T056.6 阶段与在办需求计划齐全 → 放行，审计无 gate_overrides', () => {

@@ -1272,6 +1272,28 @@ export function registerFlowCommand(program: Command): void {
           const fullPath = [startPhase, ...phasePath].join(t('flow.advance.pathArrow', lang));
           console.log(`  ` + t('flow.advance.pathTitle', lang) + ` ${fullPath}`);
         }
+        // v1.8.0 / REQ-076 B2：预演本次推进将触发的两道证据门（纯只读；仅人类输出，
+        // `--json` 是错误封装开关，不受影响）。判据复用核心单源谓词，禁第二份表达式。
+        const entersExecOnPath = phasePath.some(
+          (p, i) => p === 'exec_running' && (i > 0 ? phasePath[i - 1] : startPhase) !== 'exec_running',
+        );
+        const planGate = entersExecOnPath ? mgr.describeStagePlanGate(stageArg) : null;
+        const planGateBlocked = planGate !== null && isStagePlanGateBlocked(planGate);
+        const planGateState = planGate === null
+          ? t('flow.advance.dryRunGateOff', lang)
+          : planGateBlocked
+            ? mgr.formatStagePlanGate(stageArg, planGate, lang).join('；')
+            : t('flow.advance.dryRunGateClear', lang);
+        console.log(`  ` + t('flow.advance.dryRunPlanGateTmpl', lang, { state: planGateState }));
+        const doneGate = options.to === 'done' ? mgr.describeStageDoneGate(stageArg) : null;
+        const doneGateBlocked = doneGate !== null
+          && (doneGate.verificationMissing || doneGate.incompleteRequirements.length > 0);
+        const doneGateState = doneGate === null
+          ? t('flow.advance.dryRunGateOff', lang)
+          : doneGateBlocked
+            ? mgr.formatStageDoneGate(stageArg, doneGate, lang).join('；')
+            : t('flow.advance.dryRunGateClear', lang);
+        console.log(`  ` + t('flow.advance.dryRunDoneGateTmpl', lang, { state: doneGateState }));
         console.log('');
         console.log(t('flow.advance.dryRunOk', lang));
         return;

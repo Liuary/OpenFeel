@@ -15,6 +15,7 @@ import { WORKFLOW_MODES, type WorkflowMode } from '../config.js';   // 值域单
 import { findRequirementPlanPath } from '../plan/path.js';
 import { buildGateOverrideAudit, createGateOverride } from '../flow/gate-override.js';   // 留痕放行唯一审计构造点（A62.2）
 import { getRequirementBodyPath } from './body-file.js';   // 正文路径单点派生（禁第二套路径规则）
+import { VERIFY_DIGEST_PATTERN } from './verify-run.js';   // 验证证据 digest 格式单点（v1.8.0 / REQ-076 B2）
 import {
   REQUIREMENT_BODY_CRITERIA_SECTIONS, REQUIREMENT_BODY_SECTIONS,
   REQUIREMENT_PLAN_DEVIATION_SECTION, extractSection, findEmptySections,
@@ -635,6 +636,15 @@ export interface VerificationRecordInput {
   note: string;
   /** 证据（命令 / 报告路径；可选，空串视为未提供） */
   evidence?: string;
+  /**
+   * 实际执行的验证命令（v1.8.0 / REQ-076 B2；可选）。
+   * 与 `exitCode` / `digest` **三字段同进同出**——缺一即 `invalid_field`（证据必须可重放）。
+   */
+  command?: string;
+  /** 命令退出码（整数；与 command 同进同出） */
+  exitCode?: number;
+  /** 命令输出稳定摘要（`sha256:<64hex>`；与 command 同进同出） */
+  digest?: string;
   /** 落库会话标识（v1.5.24 / REQ-049；可选） */
   session?: string;
 }
@@ -684,9 +694,23 @@ export function recordRequirementVerification(
   const by = typeof input?.by === 'string' ? input.by.trim() : '';
   const note = typeof input?.note === 'string' ? input.note.trim() : '';
   const evidence = typeof input?.evidence === 'string' ? input.evidence.trim() : '';
+  // v1.8.0 / REQ-076 B2：可重放证据三件套（command / exitCode / digest）——同进同出，任一缺失即非法。
+  // 校验放在 result / kind / by / note 之后，保持既有拒绝顺序（新增字段不改变旧拒绝的优先码）。
+  const command = typeof input?.command === 'string' ? input.command.trim() : '';
+  const hasCommand = input?.command !== undefined;
+  const hasExitCode = input?.exitCode !== undefined;
+  const hasDigest = input?.digest !== undefined;
+  const digest = typeof input?.digest === 'string' ? input.digest.trim() : '';
+  const exitCode = typeof input?.exitCode === 'number' ? input.exitCode : Number.NaN;
   if (!(REVIEW_RESULTS as readonly string[]).includes(result)) { return { ok: false, code: 'invalid_field' }; }
   if (!(VERIFICATION_KINDS as readonly string[]).includes(kind)) { return { ok: false, code: 'invalid_field' }; }
   if (by === '' || note === '') { return { ok: false, code: 'invalid_field' }; }
+  if (hasCommand || hasExitCode || hasDigest) {
+    if (!(hasCommand && hasExitCode && hasDigest)) { return { ok: false, code: 'invalid_field' }; }
+    if (command === '') { return { ok: false, code: 'invalid_field' }; }
+    if (!Number.isInteger(exitCode)) { return { ok: false, code: 'invalid_field' }; }
+    if (!VERIFY_DIGEST_PATTERN.test(digest)) { return { ok: false, code: 'invalid_field' }; }
+  }
   const at = new Date().toISOString();
   const session = typeof input?.session === 'string' ? input.session.trim() : '';
   const record = {
@@ -694,11 +718,15 @@ export function recordRequirementVerification(
     kind: kind as VerificationKind,
     by, at, note,
     ...(evidence === '' ? {} : { evidence }),
+    ...(hasCommand ? { command, exitCode, digest } : {}),
     ...(session === '' ? {} : { session }),
   };
   req.verification = record;
   req.updated_at = at;
-  appendRequirementLog(data, 'requirement_verification', { id, result, kind, by });
+  appendRequirementLog(data, 'requirement_verification', {
+    id, result, kind, by,
+    ...(hasCommand ? { command, exitCode, digest } : {}),
+  });
   return { ok: true, changed: true };
 }
 

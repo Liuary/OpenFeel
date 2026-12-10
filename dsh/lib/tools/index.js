@@ -1107,7 +1107,8 @@ export function createTools(context) {
       include_archived: boolean('list 时合并已随版本归档的需求（只读）。'),
       version: string('版本号（release-check 必填，如 v1.5.8）。'),
       into: stringArray('split 的子需求标题列表（至少一项）。'),
-      result: stringEnum(['pass', 'fail'], 'review/verify 的结论（pass 才满足 done 门）。'),
+      result: stringEnum(['pass', 'fail'], 'review/verify 的结论（pass 才满足 done 门；与 command 二选一）。'),
+      command: string('verify/complete：实际执行的验证命令（真跑；exit 0 → 记 pass 并留 command/exitCode/digest，非 0 → 拒绝记录且零写盘；与 result 二选一）。'),
       kind: stringEnum(['test', 'manual', 'build'], 'verify 的验证种类。'),
       by: string('review/verify 的审查者 / 验证者（可省；缺省 = 项目用户 .info.json user）。'),
       note: string('review/verify 的结论摘要（进入归档摘要）。'),
@@ -1367,8 +1368,14 @@ export function createTools(context) {
         }
         case 'verify': {
           const id = requireArg(args, 'id', action);
+          const result = optionalArg(args, 'result');
+          const command = optionalArg(args, 'command');
+          if (result === undefined && command === undefined) {
+            throw new Error(`feel: action "verify" 需要参数 "result" 或 "command" 之一`);
+          }
           const argv = ['req', 'verify', id];
-          pushOption(argv, '--result', requireArg(args, 'result', action));
+          pushOption(argv, '--result', result);
+          pushOption(argv, '--command', command);
           pushOption(argv, '--kind', requireArg(args, 'kind', action));
           pushOption(argv, '--by', optionalArg(args, 'by'));
           pushOption(argv, '--note', requireArg(args, 'note', action));
@@ -1376,26 +1383,40 @@ export function createTools(context) {
           return envelope(action, async () => {
             const out = await cli.write(argv, opts);
             return {
-              data: { id, result: args.result, kind: args.kind, bySource: optionalArg(args, 'by') === undefined ? 'cli-default' : 'explicit', output: out.text },
-              summary: `需求 ${id} 验证已记录（${args.kind} / ${args.result}）。`,
+              data: { id, result: result ?? null, command: command ?? null, kind: args.kind, bySource: optionalArg(args, 'by') === undefined ? 'cli-default' : 'explicit', output: out.text },
+              summary: `需求 ${id} 验证已记录（${args.kind} / ${result ?? 'command exit 0'}）。`,
             };
           });
         }
         case 'complete': {
           // v1.5.23 / REQ-043：一次收口（review + verify + done）
+          // v1.8.0 / REQ-076 B2：`command` 与 `result` 二选一；`--json` 读回 `changed`（同载荷重放 = false）
           const id = requireArg(args, 'id', action);
+          const result = optionalArg(args, 'result');
+          const command = optionalArg(args, 'command');
+          if (result === undefined && command === undefined) {
+            throw new Error(`feel: action "complete" 需要参数 "result" 或 "command" 之一`);
+          }
           const argv = ['req', 'complete', id];
-          pushOption(argv, '--result', requireArg(args, 'result', action));
+          pushOption(argv, '--result', result);
+          pushOption(argv, '--command', command);
           pushOption(argv, '--kind', optionalArg(args, 'kind'));
           pushOption(argv, '--note', requireArg(args, 'note', action));
           pushOption(argv, '--by', optionalArg(args, 'by'));
           pushOption(argv, '--evidence', args.evidence);
           argv.push(args.independent === true ? '--independent' : '--self');
+          argv.push('--json');
           return envelope(action, async () => {
+            // 用 write（保留 preflight 自愈）而非 json：`--json` 只是要机读 changed 位
             const out = await cli.write(argv, opts);
+            const text = out.text.trim();
+            const doc = text === '' ? {} : JSON.parse(text);
+            const replayed = doc.changed === false;
             return {
-              data: { id, result: args.result, kind: args.kind ?? 'manual', output: out.text },
-              summary: `需求 ${id} 已收口（${args.result}）。`,
+              data: { ...doc },
+              summary: replayed
+                ? `需求 ${id} 已是 done 且载荷一致（重放 no-op：changed=false，未写盘）。`
+                : `需求 ${id} 已收口（${result ?? 'command exit 0'}）。`,
             };
           });
         }

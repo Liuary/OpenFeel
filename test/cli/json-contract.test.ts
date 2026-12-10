@@ -47,6 +47,7 @@ import { FlowManager, type FlowData } from '../../src/core/flow-manager.js';
 import type { RequirementData } from '../../src/core/req/types.js';
 import { REQ_STATUSES } from '../../src/core/req/types.js';
 import { mkdtempSync, rmSync, mkdirSync, copyFileSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -545,6 +546,35 @@ describe('33 出口 JSON 契约冻结（stage-95 op-001 / stage-96 / stage-97）
     const d = await doc(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', '一次收口', '--json']);
     expect(Object.keys(d)).toEqual(['schemaVersion', 'id', 'from', 'to', 'status']);
     expect(d).toMatchObject({ id: 'REQ-001', from: 'in_progress', to: 'done', status: 'done' });
+  });
+
+  it('#49 req complete：同载荷二次收口追加末位条件键 changed:false，且 flow.json 逐字节零写盘', async () => {
+    seedRequirements([reqRow('REQ-001', { status: 'in_progress' })]);
+    const first = await doc(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', '一次收口', '--json']);
+    expect(Object.keys(first)).toEqual(['schemaVersion', 'id', 'from', 'to', 'status']);
+
+    const flowPath = join(tmpDir, '.openfeel', 'flow.json');
+    const raw = readFileSync(flowPath, 'utf-8');
+    const hashBefore = createHash('sha256').update(raw).digest('hex');
+
+    // 同载荷重放：条件键 changed 为末位第 6 键，恒 false，exit 0
+    const replay = await doc(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', '一次收口', '--json']);
+    expect(Object.keys(replay)).toEqual(['schemaVersion', 'id', 'from', 'to', 'status', 'changed']);
+    expect(replay).toMatchObject({ id: 'REQ-001', from: 'done', to: 'done', status: 'done', changed: false });
+    expect(process.exitCode).toBe(0);
+    // 幂等分支不 save：字节与 hash 均不变
+    expect(readFileSync(flowPath, 'utf-8')).toBe(raw);
+    expect(createHash('sha256').update(readFileSync(flowPath, 'utf-8')).digest('hex')).toBe(hashBefore);
+
+    // 载荷任一字段不同 → REQ_ALREADY_DONE + exit 1 + 零写盘
+    const fail = await docFailure(['req', 'complete', 'REQ-001', '--result', 'pass', '--note', '一次收口', '--evidence', 'x', '--json']);
+    expect(Object.keys(fail)).toEqual(['schemaVersion', 'error', 'errorKind']);
+    expect((fail.error as Record<string, unknown>).code).toBe('REQ_ALREADY_DONE');
+    expect(fail.errorKind).toBe('refusal');
+    expect(process.exitCode).toBe(1);
+    process.exitCode = 0;
+    expect(readFileSync(flowPath, 'utf-8')).toBe(raw);
+    expect(createHash('sha256').update(readFileSync(flowPath, 'utf-8')).digest('hex')).toBe(hashBefore);
   });
 
   // ── #50（v1.6.1 / REQ-064 A64.1）：需求级计划生成出口 ──

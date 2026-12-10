@@ -212,6 +212,11 @@ export const flow: I18nDomain = {
   'advance.dryRunFrom':         { key: 'flow.advance.dryRunFrom',         zh: '', en: 'Current phase' },
   'advance.dryRunTo':           { key: 'flow.advance.dryRunTo',           zh: '', en: 'Target phase' },
   'advance.dryRunTierTmpl':     { key: 'flow.advance.dryRunTierTmpl',     zh: '', en: 'Review tier: {tier} (waived gates: {gates})' },
+  // v1.8.0 / REQ-076 B2: dry-run preview of evidence gates (plan gate / done gate)
+  'advance.dryRunPlanGateTmpl': { key: 'flow.advance.dryRunPlanGateTmpl', zh: '', en: 'Plan gate (exec_running): {state}' },
+  'advance.dryRunDoneGateTmpl': { key: 'flow.advance.dryRunDoneGateTmpl', zh: '', en: 'Done gate: {state}' },
+  'advance.dryRunGateClear':    { key: 'flow.advance.dryRunGateClear',    zh: '', en: 'no gaps; will pass' },
+  'advance.dryRunGateOff':      { key: 'flow.advance.dryRunGateOff',      zh: '', en: 'not triggered on this path' },
   'advance.warnTierTmpl':       { key: 'flow.advance.warnTierTmpl',       zh: '', en: "[!] Review tier '{tier}': this advance waives review gate(s) {gates} (the code review gate is always kept)" },
   'advance.reviewTierTmpl':     { key: 'flow.advance.reviewTierTmpl',     zh: '', en: 'Review tier: {tier} ({source})' },
   'advance.reviewTierSourceExplicit': { key: 'flow.advance.reviewTierSourceExplicit', zh: '', en: 'explicitly declared' },
@@ -1098,7 +1103,8 @@ export const help: I18nDomain = {
   'req.complete.independent': { key: 'help.req.complete.independent', zh: '', en: 'Independent review (recommended)' },
   'req.complete.self':   { key: 'help.req.complete.self',   zh: '', en: 'Self review (non-independent; marked in the archive summary)' },
   'req.complete.force':  { key: 'help.req.complete.force',  zh: '', en: 'Force gates through with an audit trail (writes body_waiver / plan_waiver + audit; files still need filling in)' },
-  'req.complete.json':   { key: 'help.req.complete.json',   zh: '', en: 'Output { schemaVersion, id, from, to, status, gates? } as JSON (v1.6.1 / REQ-063)' },
+  'req.complete.json':   { key: 'help.req.complete.json',   zh: '', en: 'Output { schemaVersion, id, from, to, status, gates?, changed? } as JSON (v1.6.1 / REQ-063; changed is the v1.8.0 idempotent-replay conditional key)' },
+  'req.complete.command': { key: 'help.req.complete.command', zh: '', en: 'Actually run a verification command (exit 0 → pass with command/exitCode/digest; non-zero → refuse and write nothing; mutually exclusive with --result)' },
   'req.list':            { key: 'help.req.list',            zh: '', en: 'List requirements (filter by status/version/owner; --include-archived merges archived ones)' },
   'req.list.status':     { key: 'help.req.list.status',     zh: '', en: 'Filter by status (draft/scheduled/in_progress/done/blocked/cancelled/rejected)' },
   'req.list.targetVersion': { key: 'help.req.list.targetVersion', zh: '', en: 'Filter by target version' },
@@ -1157,6 +1163,7 @@ export const help: I18nDomain = {
   'req.verify.by':       { key: 'help.req.verify.by',       zh: '', en: 'Verifier' },
   'req.verify.note':     { key: 'help.req.verify.note',     zh: '', en: 'Conclusion note (included in the archive summary)' },
   'req.verify.evidence': { key: 'help.req.verify.evidence', zh: '', en: 'Evidence (test command / report path / summary)' },
+  'req.verify.command':  { key: 'help.req.verify.command',  zh: '', en: 'Actually run a verification command (exit 0 → pass with command/exitCode/digest; non-zero → refuse the record and write nothing; mutually exclusive with --result)' },
   // v1.5.8 / REQ-030: requirements archived with a version + release gate / rollover
   'req.list.includeArchived': { key: 'help.req.list.includeArchived', zh: '', en: 'Include requirements already archived with a version (read-only; merges .openfeel/flow-archive/*.json)' },
   'req.release-check':   { key: 'help.req.release-check',   zh: '', en: 'Release gate (soft): list done / unfinished / other requirements for a version; read-only, always exit 0' },
@@ -1362,6 +1369,9 @@ export const req: I18nDomain = {
   'trivial.alreadyDoneTmpl': { key: 'req.trivial.alreadyDoneTmpl', zh: '', en: '{id} is already done; cannot mark it trivial' },
   'complete.doneTmpl':   { key: 'req.complete.doneTmpl',      zh: '', en: '✓ {id} completed: review {result} / verify {kind} → done' },
   'complete.statusTmpl': { key: 'req.complete.statusTmpl',    zh: '', en: '{id} is in status {status}: `req complete` only accepts draft / scheduled / in_progress / review_pending (handle blocked or terminal states first)' },
+  // v1.8.0 / REQ-076 B2: replay on a done requirement (same payload → changed:false; different → REQ_ALREADY_DONE)
+  'complete.alreadyDoneTmpl': { key: 'req.complete.alreadyDoneTmpl', zh: '', en: '{id} is already done, but this replay payload differs from the recorded one ({fields}); nothing was written. Only an identical payload returns changed:false.' },
+  'complete.replayNoopTmpl':  { key: 'req.complete.replayNoopTmpl',  zh: '', en: '✓ {id} is already done with an identical payload (replay no-op: changed=false, nothing written)' },
   'add.bodyTmpl':        { key: 'req.add.bodyTmpl',           zh: '', en: 'Body skeleton: {path}' },
   // shared validation messages
   'invalidIdTmpl':       { key: 'req.invalidIdTmpl',          zh: '', en: '{input} -> invalid requirement ID (expected REQ-NNN, e.g. REQ-001)' },
@@ -1415,6 +1425,9 @@ export const req: I18nDomain = {
   'verify.doneTmpl':     { key: 'req.verify.doneTmpl',        zh: '', en: 'Recorded verification for {id}: {kind} / {result} (by {by})' },
   'verify.terminalTmpl': { key: 'req.verify.terminalTmpl',    zh: '', en: '{id} is in a terminal status ({status}); cannot record verification' },
   'verify.invalidTmpl':  { key: 'req.verify.invalidTmpl',     zh: '', en: 'Invalid verification record: --result must be pass|fail, --kind must be test|manual|build, and --by / --note must not be empty' },
+  // v1.8.0 / REQ-076 B2: --command really runs (non-zero exit refuses the record); --result / --command are mutually exclusive and one is required
+  'verify.commandFailedTmpl':   { key: 'req.verify.commandFailedTmpl',   zh: '', en: 'The verification command for {id} exited {exitCode}; refusing to record pass (nothing written): {command}' },
+  'verify.commandConflictTmpl': { key: 'req.verify.commandConflictTmpl', zh: '', en: '--result and --command are mutually exclusive and exactly one is required: with --command the exit code decides, without it declare --result' },
   // error-code mapping
   'err.stageNotFoundTmpl': { key: 'req.err.stageNotFoundTmpl', zh: '', en: 'Stage {stage} not found (not registered in flow.json stages)' },
   'err.alreadyClaimedTmpl': { key: 'req.err.alreadyClaimedTmpl', zh: '', en: '{id} is claimed by someone else; release first: openfeel req release {id}' },

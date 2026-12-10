@@ -117,9 +117,9 @@ describe('错误层（stage-95 op-002）', () => {
     return JSON.parse(logMock.mock.calls[logMock.mock.calls.length - 1][0] as string) as Record<string, unknown>;
   }
 
-  // ── 1：20 行映射表逐行断言 ──
+  // ── 1：22 行映射表逐行断言 ──
 
-  it('① 映射表：20 行、code 唯一、逐行 code/kind/exitCode 与契约 §3 一致', () => {
+  it('① 映射表：22 行、code 唯一、逐行 code/kind/exitCode 与契约 §3 一致', () => {
     const expected: Array<[string, string, number]> = [
       ['NO_INIT', 'refusal', 1],
       ['INVALID_ARGUMENT', 'refusal', 1],
@@ -145,9 +145,12 @@ describe('错误层（stage-95 op-002）', () => {
       // A63.2：review_pending → done 缺审查 / 缺验证（**无 REQ_REVIEW_GATE**，REV-P02）
       ['REQ_REVIEW_REQUIRED', 'refusal', 1],
       ['REQ_VERIFY_REQUIRED', 'refusal', 1],
+      // v1.8.0 / REQ-076 B2：--command 非 0 退出 / 已 done 重放载荷不一致（均零写盘）
+      ['VERIFY_COMMAND_FAILED', 'refusal', 1],
+      ['REQ_ALREADY_DONE', 'refusal', 1],
     ];
-    expect(CLI_ERROR_TABLE).toHaveLength(20);
-    expect(new Set(CLI_ERROR_TABLE.map((r) => r.code)).size).toBe(20);
+    expect(CLI_ERROR_TABLE).toHaveLength(22);
+    expect(new Set(CLI_ERROR_TABLE.map((r) => r.code)).size).toBe(22);
     expect(CLI_ERROR_TABLE.map((r) => [r.code, r.kind, r.exitCode])).toEqual(expected);
     // 码表键与 code 字段一致（防字符串漂移）
     for (const [key, spec] of Object.entries(CLI_ERROR_CODES)) {

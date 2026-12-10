@@ -226,6 +226,11 @@ export const flow: I18nDomain = {
   'advance.dryRunFrom':         { key: 'flow.advance.dryRunFrom',         zh: '当前阶段',                                 en: '' },
   'advance.dryRunTo':           { key: 'flow.advance.dryRunTo',           zh: '目标阶段',                                 en: '' },
   'advance.dryRunTierTmpl':     { key: 'flow.advance.dryRunTierTmpl',     zh: '审查档位: {tier}（免除: {gates}）',         en: '' },
+  // v1.8.0 / REQ-076 B2：dry-run 预演将触发的证据门（计划门 / done 门）
+  'advance.dryRunPlanGateTmpl': { key: 'flow.advance.dryRunPlanGateTmpl', zh: '计划门（exec_running）: {state}',          en: '' },
+  'advance.dryRunDoneGateTmpl': { key: 'flow.advance.dryRunDoneGateTmpl', zh: 'done 门: {state}',                        en: '' },
+  'advance.dryRunGateClear':    { key: 'flow.advance.dryRunGateClear',    zh: '无缺项，将放行',                            en: '' },
+  'advance.dryRunGateOff':      { key: 'flow.advance.dryRunGateOff',      zh: '本次路径不触发',                            en: '' },
   'advance.warnTierTmpl':       { key: 'flow.advance.warnTierTmpl',       zh: '[!] 审查档位『{tier}』：本次推进免除审查关 {gates}（代码审查关恒保留）', en: '' },
   'advance.reviewTierTmpl':     { key: 'flow.advance.reviewTierTmpl',     zh: '审查档位：{tier}（{source}）', en: '' },
   'advance.reviewTierSourceExplicit': { key: 'flow.advance.reviewTierSourceExplicit', zh: '显式声明', en: '' },
@@ -1144,7 +1149,8 @@ export const help: I18nDomain = {
   'req.complete.independent': { key: 'help.req.complete.independent', zh: '独立审查（推荐）', en: '' },
   'req.complete.self':   { key: 'help.req.complete.self',   zh: '自我审查（非独立；归档摘要标注 self-review）', en: '' },
   'req.complete.force':  { key: 'help.req.complete.force',  zh: '门留痕放行（正文/计划门写 waiver + 审计；文件仍须补写）', en: '' },
-  'req.complete.json':   { key: 'help.req.complete.json',   zh: '以 JSON 输出 { schemaVersion, id, from, to, status, gates? }（v1.6.1 / REQ-063）', en: '' },
+  'req.complete.json':   { key: 'help.req.complete.json',   zh: '以 JSON 输出 { schemaVersion, id, from, to, status, gates?, changed? }（v1.6.1 / REQ-063；changed 为 v1.8.0 幂等重放条件键）', en: '' },
+  'req.complete.command': { key: 'help.req.complete.command', zh: '实际执行验证命令（exit 0 → 记 pass 并留 command/exitCode/digest；非 0 → 拒绝且零写盘；与 --result 二选一）', en: '' },
   'req.list':            { key: 'help.req.list',            zh: '列出需求（可按状态/版本/认领人过滤；--include-archived 合并已归档需求）', en: '' },
   'req.list.status':     { key: 'help.req.list.status',     zh: '按状态过滤（draft/scheduled/in_progress/done/blocked/cancelled/rejected）', en: '' },
   'req.list.targetVersion': { key: 'help.req.list.targetVersion', zh: '按预估版本过滤', en: '' },
@@ -1203,6 +1209,7 @@ export const help: I18nDomain = {
   'req.verify.by':       { key: 'help.req.verify.by',       zh: '验证者', en: '' },
   'req.verify.note':     { key: 'help.req.verify.note',     zh: '结论摘要（进入归档摘要）', en: '' },
   'req.verify.evidence': { key: 'help.req.verify.evidence', zh: '证据（测试命令 / 报告路径 / 摘要）', en: '' },
+  'req.verify.command':  { key: 'help.req.verify.command',  zh: '实际执行验证命令（exit 0 → 记 pass 并留 command/exitCode/digest；非 0 → 拒绝记录且零写盘；与 --result 二选一）', en: '' },
   // v1.5.8 / REQ-030：需求随版本归档 + 发布门 / 顺延
   'req.list.includeArchived': { key: 'help.req.list.includeArchived', zh: '包含已随版本归档的需求（只读；合并 .openfeel/flow-archive/*.json）', en: '' },
   'req.release-check':   { key: 'help.req.release-check',   zh: '发布门（软）：列出该版本的已完成 / 未完成 / 其它需求；只读、退出码恒 0', en: '' },
@@ -1410,6 +1417,9 @@ export const req: I18nDomain = {
   'trivial.alreadyDoneTmpl': { key: 'req.trivial.alreadyDoneTmpl', zh: '{id} 已完成，不能再标记 trivial', en: '' },
   'complete.doneTmpl':   { key: 'req.complete.doneTmpl',      zh: '✓ {id} 已收口：review {result} / verify {kind} → done', en: '' },
   'complete.statusTmpl': { key: 'req.complete.statusTmpl',    zh: '{id} 当前状态 {status}：`req complete` 只接受 draft / scheduled / in_progress / review_pending（blocked 或终态请先人工处理）', en: '' },
+  // v1.8.0 / REQ-076 B2：done 需求重放（同载荷 changed:false / 载荷不同 REQ_ALREADY_DONE）
+  'complete.alreadyDoneTmpl': { key: 'req.complete.alreadyDoneTmpl', zh: '{id} 已是 done，但本次重放载荷与已记录的不同（{fields}）；未写入任何改动。同载荷重放才会返回 changed:false。', en: '' },
+  'complete.replayNoopTmpl':  { key: 'req.complete.replayNoopTmpl',  zh: '✓ {id} 已是 done，载荷一致（重放 no-op：changed=false，未写盘）', en: '' },
   'add.bodyTmpl':        { key: 'req.add.bodyTmpl',           zh: '正文骨架：{path}', en: '' },
   // 共享校验文案
   'invalidIdTmpl':       { key: 'req.invalidIdTmpl',          zh: '{input} → 非法需求 ID（应为 REQ-NNN，如 REQ-001）', en: '' },
@@ -1463,6 +1473,9 @@ export const req: I18nDomain = {
   'verify.doneTmpl':     { key: 'req.verify.doneTmpl',        zh: '已记录 {id} 验证：{kind} / {result}（by {by}）', en: '' },
   'verify.terminalTmpl': { key: 'req.verify.terminalTmpl',    zh: '{id} 已是终态（{status}），不可记录验证', en: '' },
   'verify.invalidTmpl':  { key: 'req.verify.invalidTmpl',     zh: '验证记录取值非法：--result 需为 pass|fail，--kind 需为 test|manual|build，--by 与 --note 不能为空', en: '' },
+  // v1.8.0 / REQ-076 B2：--command 真跑（非 0 退出拒绝记录）与 --result/--command 二选一
+  'verify.commandFailedTmpl':   { key: 'req.verify.commandFailedTmpl',   zh: '{id} 的验证命令以 {exitCode} 退出，拒绝记录 pass（未写盘）：{command}', en: '' },
+  'verify.commandConflictTmpl': { key: 'req.verify.commandConflictTmpl', zh: '--result 与 --command 互斥且必须二选一：给了 --command 就按退出码判定，未给则显式声明 --result', en: '' },
   // 错误码映射
   'err.stageNotFoundTmpl': { key: 'req.err.stageNotFoundTmpl', zh: '阶段 {stage} 不存在（未注册于 flow.json 的 stages）', en: '' },
   'err.alreadyClaimedTmpl': { key: 'req.err.alreadyClaimedTmpl', zh: '{id} 已被他人认领；须先释放：openfeel req release {id}', en: '' },

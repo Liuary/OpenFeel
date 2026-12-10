@@ -75,6 +75,16 @@ export interface RequirementVerificationRecord {
   /** 证据（命令 / 路径 / 摘要；可选） */
   evidence?: string;
   /**
+   * 实际执行的验证命令（v1.8.0 / REQ-076 B2「证据可重放」；可选）。
+   * 与 `exitCode` / `digest` **三字段同进同出**：有命令就必须有退出码与摘要，反之亦然。
+   * 只做证据留痕，不参与 done 门判定（门仍只认 `result === 'pass'`）。
+   */
+  command?: string;
+  /** 命令退出码（0 = 通过；整数。v1.8.0 / REQ-076 B2） */
+  exitCode?: number;
+  /** 命令输出稳定摘要（`sha256:<64hex>`，最后 8KB stdout+stderr；v1.8.0 / REQ-076 B2） */
+  digest?: string;
+  /**
    * 关联的验收判据 id（v1.5.23 / REQ-044 / 六期反馈 #10）。
    * **只读引用**：记录在案供归档与看板消费，不参与 done 门判定（升级为门禁须另立版本）。
    */

@@ -1436,6 +1436,40 @@ describe('flow 命令（stage-41）', () => {
     expect(out).toContain('plan_pending → plan_passed → scheme_pending → scheme_passed → exec_running');
   });
 
+  // ── v1.8.0 / REQ-076 B2：dry-run 预演将触发的证据门（计划门 / done 门） ──
+  it('v1.8.0 / REQ-076 B2: advance --dry-run 预演证据门两行；--json 不改人类输出；三种跑法均零写盘', async () => {
+    const mgr = new FlowManager(tmpDir);
+    mgr.addStage('v1.1.2-stage-83');
+    mgr.save();
+    const flowPath = join(tmpDir, '.openfeel', 'flow.json');
+    const before = readFileSync(flowPath, 'utf-8');
+    const stdoutOf = (): string => logMock.mock.calls.map((c) => c[0] as string).join('\n');
+
+    // ① 进入 exec_running：计划门预览点名缺阶段计划；done 门本次不触发
+    logMock.mockClear();
+    await safeParse(['flow', 'advance', '--stage', 'v1.1.2-stage-83', '--to', 'exec_running', '--dry-run']);
+    const out1 = stdoutOf();
+    expect(out1).toContain('计划门（exec_running）');
+    expect(out1).toContain('阶段计划 plan.md 缺失');
+    expect(out1).toContain('done 门');
+    expect(out1).toContain('本次路径不触发');
+    expect(readFileSync(flowPath, 'utf-8')).toBe(before);
+
+    // ② --json 是错误封装开关：dry-run 人类输出逐字相同，且零写盘
+    logMock.mockClear();
+    await safeParse(['flow', 'advance', '--stage', 'v1.1.2-stage-83', '--to', 'exec_running', '--dry-run', '--json']);
+    expect(stdoutOf()).toBe(out1);
+    expect(readFileSync(flowPath, 'utf-8')).toBe(before);
+
+    // ③ 目标 done：done 门预览点名缺少阶段验证记录
+    logMock.mockClear();
+    await safeParse(['flow', 'advance', '--stage', 'v1.1.2-stage-83', '--to', 'done', '--dry-run']);
+    const out3 = stdoutOf();
+    expect(out3).toContain('done 门');
+    expect(out3).toContain('缺少阶段验证记录');
+    expect(readFileSync(flowPath, 'utf-8')).toBe(before);
+  });
+
   it('op-004/B5: 无路径 → exit 1 + 可达目标', async () => {
     const mgr = new FlowManager(tmpDir);
     mgr.addStage('v1.1.2-stage-86');

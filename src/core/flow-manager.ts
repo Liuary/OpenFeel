@@ -2160,11 +2160,15 @@ export class FlowManager {
    * 单源谓词：`advanceStagePhase` / `resetStagePhase` 的核心门与命令层
    * （`flow advance` / `flow stage reset`）的拒绝文案共用，禁第二份计划判据表达式。
    *
-   * 「在办需求」口径（写死，plan §2 T5「每个在办需求」）：**全量需求扫描** ∧
+   * 「在办需求」口径（v1.8.0 / REQ-076 B2 收窄）：**本阶段 `stageRequirementIds` 关联的需求** ∧
    * `status ∈ AUTO_DONE_PRECONDITION`（`scheduled` / `in_progress`）∧ 未 `waiver`。
-   * 不按阶段关联过滤——需求是工作单元、阶段是版本容器（一个阶段可容纳尚未 link 的需求），
-   * 因此执行前必须对**所有**可能被执行的在办需求持有计划。已 done / cancelled / rejected /
-   * waived 的需求不再需要计划（与 done 门的「已处置」口径一致）；draft 尚未进入执行范围。
+   * 旧口径（全量扫描所有在办需求）已废止——需求是工作单元、阶段是版本容器，但门保护的是
+   * **本阶段进入执行**的前提：一个尚未 link 到本阶段（或属于其它阶段）的在办需求，其计划缺失
+   * 不应卡住本阶段推进（否则任何未关联需求都能卡死整条流水线）。**收窄不产生无计划执行面**：
+   * 未关联需求开工另受需求级计划门约束（`advanceRequirement` → `in_progress` 仍要求
+   * `REQ-NNN.plan.md` 存在且写实），本门与那道门互补而非替代。阶段不存在时两侧判定恒空，
+   * 由调用方的存在性校验负责。已 done / cancelled / rejected / waived 的需求不再需要计划
+   * （与 done 门的「已处置」口径一致）；draft 尚未进入执行范围。
    *
    * @param stageName 阶段 ID（短名 / 全名；与 advanceStagePhase 同款归一化 + 双键回退）
    * @returns 缺项（阶段不存在 → 两侧皆空，由调用方的存在性校验负责）
@@ -2191,26 +2195,31 @@ export class FlowManager {
       }
     }
 
-    // ② 在办需求计划：全局固定路径 + 统一写实判据
+    // ② 本阶段关联的在办需求计划：全局固定路径 + 统一写实判据
     const requirementsMissingPlan: string[] = [];
     const requirementsUnfilledPlan: string[] = [];
     const requirements: RequirementData[] = Array.isArray(data?.requirements) ? data!.requirements : [];
-    for (const req of requirements) {
-      if (!req || typeof req.id !== 'string' || req.id === '') { continue; }
-      // 已 waived / 非在办 → 不需要执行前计划（只拦真正要做的）
-      if (req.waiver !== undefined) { continue; }
-      if (!(AUTO_DONE_PRECONDITION as readonly string[]).includes(req.status)) { continue; }
-      const planPath = findRequirementPlanPath(this.projectPath, req.id);
-      if (planPath === null) {
-        requirementsMissingPlan.push(req.id);
-        continue;
-      }
-      try {
-        if (!isRequirementPlanFilled(readFileSync(planPath, 'utf-8'))) {
-          requirementsUnfilledPlan.push(req.id);
+    // v1.8.0 / REQ-076 B2：只看本阶段关联需求（读侧单点 stageRequirementIds；阶段不存在 → 恒空）
+    const linkedIds = new Set(stage ? stageRequirementIds(stage) : []);
+    if (linkedIds.size > 0) {
+      for (const req of requirements) {
+        if (!req || typeof req.id !== 'string' || req.id === '') { continue; }
+        if (!linkedIds.has(req.id)) { continue; }        // 未关联本阶段 → 不属于本阶段执行前提
+        // 已 waived / 非在办 → 不需要执行前计划（只拦真正要做的）
+        if (req.waiver !== undefined) { continue; }
+        if (!(AUTO_DONE_PRECONDITION as readonly string[]).includes(req.status)) { continue; }
+        const planPath = findRequirementPlanPath(this.projectPath, req.id);
+        if (planPath === null) {
+          requirementsMissingPlan.push(req.id);
+          continue;
         }
-      } catch {
-        requirementsMissingPlan.push(req.id);
+        try {
+          if (!isRequirementPlanFilled(readFileSync(planPath, 'utf-8'))) {
+            requirementsUnfilledPlan.push(req.id);
+          }
+        } catch {
+          requirementsMissingPlan.push(req.id);
+        }
       }
     }
 
@@ -2279,9 +2288,10 @@ export class FlowManager {
    *
    * 调用点唯一：`advanceStagePhase` 的 T5 计划门**放行**分支（含 `allowGateOverride`
    * 留痕放行）——拒绝路径不到这里，因此「被拒但已盖章」的写盘泄漏不可能发生。
-   * 「在办需求」口径与 {@link describeStagePlanGate} 逐字一致：全量扫描 ∧
-   * `status ∈ AUTO_DONE_PRECONDITION` ∧ 未 `waiver`；计划缺失/不可读的条目**跳过盖章**
-   * （缺计划已被门拦下；`--force` 放行时也不伪造指纹）。
+   * 「在办需求」口径（v1.8.0 / REQ-076 B2 说明）：本方法**仍是全量扫描**——它没有阶段上下文，
+   * 且盖章是无害超集（多盖一个未关联需求的指纹不影响任何门；{@link describeStagePlanGate}
+   * 已收窄到本阶段关联需求）。故此处只保留 `status ∈ AUTO_DONE_PRECONDITION` ∧ 未 `waiver`；
+   * 计划缺失/不可读的条目**跳过盖章**（缺计划已被门拦下；`--force` 放行时也不伪造指纹）。
    *
    * 盖章内容：`{path, sha256(前 12 位), recorded_at}`；已有 `deviations` 计数**保留**
    * （重复进入 exec_running 不能把 force 留痕次数清零）。落盘由调用方 save() 承担。

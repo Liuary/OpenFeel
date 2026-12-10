@@ -34,6 +34,7 @@ import { writeRequirementBodySkeleton, updateRequirementBody, importRequirementB
 import { writeRequirementPlanSkeleton, toRequirementPlanSeed, RequirementPlanFileError } from '../core/req/plan-file.js';
 import { computeRequirementAggregate, listLinkedStages } from '../core/req/aggregate.js';
 import { stageRequirementIds } from '../core/req/stage-links.js';
+import { runVerificationCommand, type VerificationCommandRun } from '../core/req/verify-run.js';
 import { findArchivedRequirement, listArchivedRequirements, archivedRequirementMaxSeq } from '../core/flow-archive/archive-ops.js';
 import { withSchemaVersion, emitJson } from './shared/json-output.js';
 import { CLI_ERROR_CODES, getCliErrorSpec, type CliErrorCode } from '../core/errors.js';
@@ -173,17 +174,66 @@ function failReqWrite(
 
 /**
  * 需求写命令 `--json` 成功文档（A63.3 键序冻结）：
- * `schemaVersion, id, from, to, status`，`gates` 为**条件出现键**（仅 `--force` 实际放行过门时）。
- * 值为门名闭集（与 `src/core/flow/gate-override.ts` 的 `GateOverrideGate` 同源）。
+ * `schemaVersion, id, from, to, status`，`gates` / `changed` 为**条件出现键**（依次末位）。
+ * `gates` = 门名闭集（与 `src/core/flow/gate-override.ts` 的 `GateOverrideGate` 同源）；
+ * `changed` = v1.8.0 / REQ-076 B2 的幂等重放位（仅 `req complete` 同载荷重放出现且恒 `false`）。
  */
-function emitReqWriteJson(doc: { id: string; from: string; to: string; status: string; gates?: string[] }): void {
+function emitReqWriteJson(doc: {
+  id: string; from: string; to: string; status: string; gates?: string[]; changed?: boolean;
+}): void {
   emitJson(withSchemaVersion({
     id: doc.id,
     from: doc.from,
     to: doc.to,
     status: doc.status,
     ...(doc.gates !== undefined && doc.gates.length > 0 ? { gates: doc.gates } : {}),
+    ...(doc.changed === undefined ? {} : { changed: doc.changed }),
   }));
+}
+
+/**
+ * `req complete` 幂等重放载荷对比（v1.8.0 / REQ-076 B2）。
+ *
+ * 纪律（02-方案 §9 的止损项）：只认**全字段相等**——任一不同即返回字段名，由调用方拒绝
+ * `REQ_ALREADY_DONE`。只比调用方可控字段（`result` / `note` / `independent` / `by` /
+ * `kind` / `evidence` / `command` / `exitCode`）；自动字段（`at` / `session`）与命令输出
+ * 摘要（`digest`）**不参与**——同一命令的安静输出可能带时间戳，比 digest 会制造假拒绝。
+ *
+ * @param existing 已 done 的需求记录
+ * @param payload 本次重放请求（已按 `--command` 成败归一为 pass / 原 `--result`）
+ * @returns 不一致字段名列表（空数组 = 全字段相同，可走 changed:false）
+ */
+function completeReplayDiff(
+  existing: RequirementData,
+  payload: {
+    result: string; note: string; independent: boolean; by: string;
+    kind: string; evidence?: string; command?: string; exitCode?: number;
+  },
+): string[] {
+  const diff: string[] = [];
+  const evidence = typeof payload.evidence === 'string' ? payload.evidence.trim() : '';
+  const review = existing.review;
+  const verification = existing.verification;
+  if (!review) {
+    diff.push('review');
+  } else {
+    if (review.result !== payload.result) { diff.push('review.result'); }
+    if (review.note !== payload.note) { diff.push('review.note'); }
+    if (review.independent !== payload.independent) { diff.push('review.independent'); }
+    if (review.by !== payload.by) { diff.push('review.by'); }
+  }
+  if (!verification) {
+    diff.push('verification');
+  } else {
+    if (verification.result !== payload.result) { diff.push('verification.result'); }
+    if (verification.kind !== payload.kind) { diff.push('verification.kind'); }
+    if (verification.note !== payload.note) { diff.push('verification.note'); }
+    if (verification.by !== payload.by) { diff.push('verification.by'); }
+    if ((verification.evidence ?? '') !== evidence) { diff.push('verification.evidence'); }
+    if ((verification.command ?? undefined) !== (payload.command ?? undefined)) { diff.push('verification.command'); }
+    if ((verification.exitCode ?? undefined) !== (payload.exitCode ?? undefined)) { diff.push('verification.exitCode'); }
+  }
+  return diff;
 }
 
 /** 通用错误文案 + 退出码 1（非并发异常统一出口；不 return，由调用方 return） */
@@ -1180,15 +1230,19 @@ export function registerReqCommand(program: Command): void {
         : t('req.trivial.doneTmpl', lang, { id, reason: options.reason ?? '' }));
     });
 
-  // ── req complete <id> --result pass --note <t> [--kind] [--evidence] [--by] [--independent|--self] [--force] [--json] ──
+  // ── req complete <id> --result pass|--command <cmd> --note <t> [--kind] [--evidence] [--by] [--independent|--self] [--force] [--json] ──
   // v1.5.23 / REQ-043（六期反馈 #1）：一次收口 = review + verify + advance(done)。
   // 复用既有判据单点（recordRequirementReview / recordRequirementVerification / advanceRequirement
   // → canCompleteRequirement）；任一步失败即返回，**不 save ⇒ flow.json 零变更**。
   // v1.6.1 / REQ-063 A63.1：收口链改为 in_progress → review_pending → done（审查相位不再被跳过）。
+  // v1.8.0 / REQ-076 B2：① `--command <cmd>` 真跑并按 exitCode 决定 result（与 `--result` 二选一）；
+  //   ② 起始状态已是 `done` 走幂等分支：载荷全字段相同 → `changed:false` + exit 0（零写盘），
+  //      任一不同 → `REQ_ALREADY_DONE` + exit 1（零写盘）。
   req
     .command('complete <id>')
-    .description('一次收口：记录审查+验证并推进 done（经 review_pending 相位；复用既有 done 门；任一失败零写盘）')
-    .requiredOption('--result <result>', '审验结论（pass / fail；pass 才能收口）')
+    .description('一次收口：记录审查+验证并推进 done（经 review_pending 相位；复用既有 done 门；任一失败零写盘；已 done 同载荷重放为 changed:false）')
+    .option('--result <result>', '审验结论（pass / fail；pass 才能收口。与 --command 二选一）')
+    .option('--command <cmd>', '实际执行验证命令（exit 0 → 记 pass 并留 command/exitCode/digest；非 0 → 拒绝且零写盘）')
     .option('--kind <kind>', '验证种类（test / manual / build；缺省 manual）')
     .requiredOption('--note <text>', '结论摘要（进入归档摘要）')
     .option('--by <who>', '审查者 / 验证者（缺省 = 项目用户）')
@@ -1196,9 +1250,9 @@ export function registerReqCommand(program: Command): void {
     .option('--independent', '独立审查（推荐）')
     .option('--self', '自我审查（非独立；归档摘要标注 self-review）')
     .option('--force', '门留痕放行（正文/计划门写 waiver + 审计；文件仍须补写）')
-    .option('--json', '以 JSON 输出 { schemaVersion, id, from, to, status, gates? }（v1.6.1 / REQ-063）')
+    .option('--json', '以 JSON 输出 { schemaVersion, id, from, to, status, gates?, changed? }（v1.6.1 / REQ-063）')
     .action((id: string, options: {
-      result: string; kind?: string; note: string; by?: string; evidence?: string;
+      result?: string; command?: string; kind?: string; note: string; by?: string; evidence?: string;
       independent?: boolean; self?: boolean; force?: boolean; json?: boolean;
     }, command: Command) => {
       const lang = getCliLang(process.cwd());
@@ -1217,11 +1271,68 @@ export function registerReqCommand(program: Command): void {
         failReqWrite(lang, asJson, 'INVALID_ARGUMENT', t('req.review.exclusiveFlagTmpl', lang));
         return;
       }
+      // v1.8.0 / REQ-076 B2：result 与 command 互斥且二选一（缺一不猜、同给不静默）
+      const hasCommand = options.command !== undefined;
+      const hasResult = options.result !== undefined;
+      if (hasCommand === hasResult) {
+        failReqWrite(lang, asJson, 'INVALID_ARGUMENT', t('req.verify.commandConflictTmpl', lang));
+        return;
+      }
+      const projectPath = process.cwd();
+      const by = resolveActorName(projectPath, options.by);
+      const independent = options.independent === true;
+      const kind = options.kind ?? 'manual';
+      /**
+       * 执行 `--command`（未给 → null）。非 0 退出 → 直接输出 `VERIFY_COMMAND_FAILED` 并返回 false；
+       * 调用方 `if (run === false) return;`，因此拒绝路径**零写盘**（不 save）。
+       */
+      const runCommandOrFail = (): VerificationCommandRun | null | false => {
+        if (!hasCommand) { return null; }
+        const run = runVerificationCommand(projectPath, options.command!);
+        if (run.exitCode === 0) { return run; }
+        failReqWrite(lang, asJson, 'VERIFY_COMMAND_FAILED', t('req.verify.commandFailedTmpl', lang, {
+          id, command: options.command!, exitCode: String(run.exitCode),
+        }), {
+          id, command: options.command, exitCode: run.exitCode, digest: run.digest, timedOut: run.timedOut,
+        });
+        return false;
+      };
+      // v1.8.0 / REQ-076 B2：幂等分支（先于 preflight——重放是零写盘，不应被写前闸拦下）
+      const existing = getRequirement(data, id);
+      if (existing !== null && existing.status === 'done') {
+        const replayRun = runCommandOrFail();
+        if (replayRun === false) { return; }
+        const replayResult = replayRun !== null ? 'pass' : options.result!;
+        const diff = completeReplayDiff(existing, {
+          result: replayResult,
+          note: options.note,
+          independent,
+          by,
+          kind,
+          evidence: options.evidence,
+          command: options.command,
+          exitCode: replayRun === null ? undefined : replayRun.exitCode,
+        });
+        if (diff.length > 0) {
+          failReqWrite(lang, asJson, 'REQ_ALREADY_DONE', t('req.complete.alreadyDoneTmpl', lang, {
+            id, fields: diff.join(', '),
+          }), { id, fields: diff });
+          return;
+        }
+        if (asJson) {
+          // 条件键 changed 为末位第 6 键（仅幂等重放出现；与 #50 replaced 同范式）
+          emitReqWriteJson({ id, from: 'done', to: 'done', status: 'done', changed: false });
+          return;
+        }
+        console.log(t('req.complete.replayNoopTmpl', lang, { id }));
+        return;
+      }
       if (!enforcePreflightOrFail(process.cwd(), lang, asJson
         ? { reject: (m: string): void => failReqJson('INVALID_ARGUMENT', m, { reason: 'preflight-required' }) }
         : undefined)) return;
-      const by = resolveActorName(process.cwd(), options.by);
-      const independent = options.independent === true;
+      const commandRun = runCommandOrFail();
+      if (commandRun === false) { return; }
+      const resultValue = commandRun !== null ? 'pass' : options.result!;
       // v1.5.24 / REQ-051：收口请求可直接从 draft / scheduled 起——自动补状态链
       // （这正是一条命令收口的完整语义；blocked / 终态仍需人工先处理）。
       // v1.6.1 / REQ-063 A63.1：`review_pending` 亦为合法起点（已挂审查窗口的需求可一次收口）。
@@ -1231,7 +1342,6 @@ export function registerReqCommand(program: Command): void {
         failReqWrite(lang, asJson, 'invalid_status', t('req.complete.statusTmpl', lang, { id, status: stateNow }), { id });
         return;
       }
-      const projectPath = process.cwd();
       /** 实际被 `--force` 放行的门（JSON 成功文档的 `gates`） */
       const gates: string[] = [];
       /** 门的 --force 通道（T4 正文 / T7 计划）：写 waiver + 审计后由调用方用同一谓词重试 */
@@ -1277,7 +1387,7 @@ export function registerReqCommand(program: Command): void {
         }
         stateNow = step;
       }
-      const review = recordRequirementReview(data, id, { result: options.result, by, note: options.note, independent, session: currentSession() });
+      const review = recordRequirementReview(data, id, { result: resultValue, by, note: options.note, independent, session: currentSession() });
       if (!review.ok) {
         failReqWrite(lang, asJson, review.code, codeMessage(lang, review.code, {
           not_found: t('req.err.notFoundTmpl', lang, { id }),
@@ -1287,11 +1397,12 @@ export function registerReqCommand(program: Command): void {
         return;
       }
       const verification = recordRequirementVerification(data, id, {
-        result: options.result,
-        kind: options.kind ?? 'manual',
+        result: resultValue,
+        kind,
         by,
         note: options.note,
         evidence: options.evidence,
+        ...(commandRun === null ? {} : { command: options.command, exitCode: commandRun.exitCode, digest: commandRun.digest }),
         session: currentSession(),
       });
       if (!verification.ok) {
@@ -1353,7 +1464,7 @@ export function registerReqCommand(program: Command): void {
       }
       const suffix = independent ? '' : t('req.review.selfSuffix', lang);
       console.log(t('req.complete.doneTmpl', lang, {
-        id, result: options.result, kind: options.kind ?? 'manual',
+        id, result: resultValue, kind,
       }) + suffix + (gateForced ? t('req.complete.gateForcedSuffix', lang) : ''));
       // v1.6.0 / REQ-059 T8：收口成功即自动同步开发账本
       syncDevAfterWrite(projectPath, lang);
@@ -1416,16 +1527,18 @@ export function registerReqCommand(program: Command): void {
       syncDevAfterWrite(process.cwd(), lang);
     });
 
-  // ── req verify <id> --result pass|fail --kind test|manual|build --by <who> --note <text> [--evidence <path>] ──
+  // ── req verify <id> --result pass|fail|--command <cmd> --kind test|manual|build --by <who> --note <text> [--evidence <path>] ──
+  // v1.8.0 / REQ-076 B2：`--command <cmd>` 真跑并按 exitCode 决定 result；非 0 退出 → 拒绝记录且零写盘。
   req
     .command('verify <id>')
-    .description('记录需求验证（v1.5.8 完成必验：done 门要求 verification.result=pass）')
-    .requiredOption('--result <result>', '验证结论（pass / fail）')
+    .description('记录需求验证（v1.5.8 完成必验：done 门要求 verification.result=pass；--command 真跑并留 command/exitCode/digest）')
+    .option('--result <result>', '验证结论（pass / fail；与 --command 二选一）')
+    .option('--command <cmd>', '实际执行验证命令（exit 0 → 记 pass 并留 command/exitCode/digest；非 0 → 拒绝且零写盘）')
     .requiredOption('--kind <kind>', '验证种类（test / manual / build）')
     .option('--by <who>', '验证者（缺省 = 项目用户）')
     .requiredOption('--note <text>', '结论摘要（进入归档摘要）')
     .option('--evidence <path>', '证据（测试命令 / 报告路径 / 摘要）')
-    .action((id: string, options: { result: string; kind: string; by?: string; note: string; evidence?: string }) => {
+    .action((id: string, options: { result?: string; command?: string; kind: string; by?: string; note: string; evidence?: string }) => {
       const lang = getCliLang(process.cwd());
       const mgr = createManager();
       if (!mgr.isLoaded()) {
@@ -1438,17 +1551,39 @@ export function registerReqCommand(program: Command): void {
         process.exitCode = 1;
         return;
       }
+      // v1.8.0 / REQ-076 B2：result 与 command 互斥且二选一（缺一不猜、同给不静默）
+      const hasCommand = options.command !== undefined;
+      const hasResult = options.result !== undefined;
+      if (hasCommand === hasResult) {
+        console.error(t('req.verify.commandConflictTmpl', lang));
+        process.exitCode = 1;
+        return;
+      }
       // v1.5.6-stage-114：写前 preflight（ID 校验已在门前）
       if (!enforcePreflightOrFail(process.cwd(), lang)) return;
       // 命令层零校验：值域（result / kind）/ 非空（by/note）/ 终态全在引擎单点
       // v1.5.23 / REQ-042（六期 #12）：--by 可省，缺省 = 项目用户
       const by = resolveActorName(process.cwd(), options.by);
+      let commandRun: VerificationCommandRun | null = null;
+      if (hasCommand) {
+        commandRun = runVerificationCommand(process.cwd(), options.command!);
+        if (commandRun.exitCode !== 0) {
+          // 非 0 退出：拒绝记录 pass，且不 save（零写盘）
+          console.error(t('req.verify.commandFailedTmpl', lang, {
+            id, command: options.command!, exitCode: String(commandRun.exitCode),
+          }));
+          process.exitCode = 1;
+          return;
+        }
+      }
+      const resultValue = commandRun === null ? options.result! : 'pass';
       const r = recordRequirementVerification(data, id, {
-        result: options.result,
+        result: resultValue,
         kind: options.kind,
         by,
         note: options.note,
         evidence: options.evidence,
+        ...(commandRun === null ? {} : { command: options.command, exitCode: commandRun.exitCode, digest: commandRun.digest }),
         session: currentSession(),
       });
       if (!r.ok) {
@@ -1462,7 +1597,7 @@ export function registerReqCommand(program: Command): void {
       if (!saveOrFail(mgr, lang)) {
         return;
       }
-      console.log(t('req.verify.doneTmpl', lang, { id, kind: options.kind, result: options.result, by }));
+      console.log(t('req.verify.doneTmpl', lang, { id, kind: options.kind, result: resultValue, by }));
       // v1.6.0 / REQ-059 T8：验证记录写入成功即自动同步开发账本
       syncDevAfterWrite(process.cwd(), lang);
     });

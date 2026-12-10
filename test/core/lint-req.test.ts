@@ -60,12 +60,12 @@ describe('lint req core：命令树构建', () => {
     expect(tree[0].argCount).toBe(0);
   });
 
-  it('T2：守卫 —— 生产树根命令恰 20 项，lint 组含 req/fill/adherence，且带参节点元数据真实存在', () => {
+  it('T2：守卫 —— 生产树根命令恰 21 项，lint 组含 req/fill/adherence，且带参节点元数据真实存在', () => {
     const roots = TREE.map((n) => n.name).sort();
     expect(roots).toEqual([
       'archive', 'chore', 'config', 'dashboard', 'dev', 'flow', 'init', 'instructions', 'knowledge',
       'lint', 'migrate', 'model', 'plan', 'project', 'req', 'roadmap', 'setup', 'stage',
-      'update', 'view',
+      'test', 'update', 'view',
     ]);
     const lintNode = TREE.find((n) => n.name === 'lint');
     expect(lintNode).toBeDefined();

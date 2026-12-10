@@ -1,0 +1,33 @@
+# OpenFeel 影响面映射（`openfeel test plan` 的数据源；v1.8.0 / REQ-077 B3b）
+#
+# ⚠️ 这是 **OpenFeel 本仓的 dogfood 示例映射**：下面的路径与测试目录都是本仓库布局，
+# **不是框架内置默认值**。真实项目请按自己的目录结构替换（或直接删除本文件——
+# 缺失时 `test plan` 恒 `fallbackFull:true` + `commands:['npm test']`，不会假绿）。
+#
+# 语义：命中 routes[].match（glob：`**` 跨目录 / `*` 单段 / `?` 单字符）的改动文件
+# → 该 route 的 commands 并集（按声明序去重）；未命中 / 缺文件 / 非法 YAML → 兜底全量。
+# 不做 diff 哈希缓存（REQ-077 计划明确拒绝：缓存会制造假绿）。
+default: full
+routes:
+  - match: 'src/core/**'
+    commands:
+      - 'npx vitest run test/core'
+      - 'npx vitest run test/commands'
+  - match: 'src/commands/**'
+    commands:
+      - 'npx vitest run test/commands'
+  - match: 'src/cli/**'
+    commands:
+      - 'npx vitest run test/cli'
+      - 'npx vitest run test/commands'
+  - match: 'dsh/**'
+    commands:
+      - 'npx vitest run test/cli'
+      - 'npx vitest run test/core/dsh-'
+  - match: 'bin/**'
+    commands:
+      - 'npx vitest run test/cli'
+  # 只改测试本身：重跑全量测试目录（不跑文档/构建检查）
+  - match: 'test/**'
+    commands:
+      - 'npx vitest run test'

@@ -1075,6 +1075,13 @@ export const help: I18nDomain = {
   'dev.clean.includeArchive': { key: 'help.dev.clean.includeArchive', zh: '', en: 'With --legacy: also remove stale current_archive/*.md files' },
   'dev.clean.json':      { key: 'help.dev.clean.json',      zh: '', en: 'JSON output (includes legacy cleanup result)' },
   'dev.clean.yes':       { key: 'help.dev.clean.yes',       zh: '', en: 'Confirm the --legacy deletion (without it only a list is printed)' },
+
+  // test (impact-based regression selection; v1.8.0 / REQ-077 B3b)
+  'test':                { key: 'help.test',                zh: '', en: 'Test-related commands (impact-based regression selection)' },
+  'test.plan':           { key: 'help.test.plan',           zh: '', en: 'Suggest the test set for the current impact (read-only, always exit 0)' },
+  'test.plan.since':     { key: 'help.test.plan.since',     zh: '', en: 'Baseline ref (default HEAD; git diff --name-only <ref>)' },
+  'test.plan.files':     { key: 'help.test.plan.files',     zh: '', en: 'Explicit changed-file list (comma separated; skips git diff)' },
+  'test.plan.json':      { key: 'help.test.plan.json',      zh: '', en: 'Output JSON { schemaVersion, changedFiles, commands, fallbackFull, source }' },
   'req.add':             { key: 'help.req.add',             zh: '', en: 'Create a requirement (auto ID; body skeleton under .openfeel/requirements/)' },
   'req.add.argtitle':    { key: 'help.req.add.argtitle',    zh: '', en: 'Requirement title' },
   'req.add.targetVersion': { key: 'help.req.add.targetVersion', zh: '', en: 'Target version (e.g. v1.3.0)' },
@@ -1573,6 +1580,16 @@ export const dashboard: I18nDomain = {
   'debtNever':                  { key: 'dashboard.debtNever',                  zh: '', en: 'never synced' },
 };
 
+/* ==================== test domain: impact-based regression selection (v1.8.0 / REQ-077 B3b) ==================== */
+export const test: I18nDomain = {
+  changedTmpl:   { key: 'test.plan.changedTmpl',   zh: '', en: 'Changed files: {count} (source: {source})' },
+  emptyTmpl:     { key: 'test.plan.emptyTmpl',     zh: '', en: 'Empty diff: no regression to run (exit 0).' },
+  commandsTmpl:  { key: 'test.plan.commandsTmpl',  zh: '', en: 'Suggested regression commands (copy-paste ready):' },
+  fallbackTmpl:  { key: 'test.plan.fallbackTmpl',  zh: '', en: 'No impact match / map missing -> fallback full regression:' },
+  noMapTmpl:     { key: 'test.plan.noMapTmpl',     zh: '', en: 'Map file {path} not found ({reason}).' },
+  gitFailedTmpl: { key: 'test.plan.gitFailedTmpl', zh: '', en: 'Cannot read git diff ({reason}) -> fallback full.' },
+};
+
 /* ==================== 聚合导出 ==================== */
 export const allDomains: Array<{ name: string; domain: I18nDomain }> = [
   { name: 'common',       domain: common },
@@ -1597,4 +1614,5 @@ export const allDomains: Array<{ name: string; domain: I18nDomain }> = [
   { name: 'repl',         domain: repl },
   { name: 'req',          domain: req },
   { name: 'dashboard',    domain: dashboard },
+  { name: 'test',         domain: test },
 ];

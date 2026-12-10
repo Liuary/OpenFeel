@@ -1121,6 +1121,13 @@ export const help: I18nDomain = {
   'dev.clean.includeArchive': { key: 'help.dev.clean.includeArchive', zh: '与 --legacy 同用：再清理 current_archive/*.md 旧轮换归档', en: '' },
   'dev.clean.json':      { key: 'help.dev.clean.json',      zh: '以 JSON 输出（含 legacy 清理结果）', en: '' },
   'dev.clean.yes':       { key: 'help.dev.clean.yes',       zh: '确认执行 --legacy 的删除（无 --yes 时只列清单并退出）', en: '' },
+
+  // test（影响面回归选择；v1.8.0 / REQ-077 B3b）
+  'test':                { key: 'help.test',                zh: '测试相关命令（影响面回归选择）', en: '' },
+  'test.plan':           { key: 'help.test.plan',           zh: '按影响面给出应跑的测试集（只读、恒 exit 0）', en: '' },
+  'test.plan.since':     { key: 'help.test.plan.since',     zh: '基线 ref（缺省 HEAD；git diff --name-only <ref>）', en: '' },
+  'test.plan.files':     { key: 'help.test.plan.files',     zh: '直接给改动文件列表（逗号分隔；给了就跳过 git diff）', en: '' },
+  'test.plan.json':      { key: 'help.test.plan.json',      zh: '以 JSON 输出 { schemaVersion, changedFiles, commands, fallbackFull, source }', en: '' },
   'req.add':             { key: 'help.req.add',             zh: '创建需求（ID 自动分配；正文骨架铺到 .openfeel/requirements/）', en: '' },
   'req.add.argtitle':    { key: 'help.req.add.argtitle',    zh: '需求标题', en: '' },
   'req.add.targetVersion': { key: 'help.req.add.targetVersion', zh: '预估版本（如 v1.3.0）', en: '' },
@@ -1621,6 +1628,16 @@ export const dashboard: I18nDomain = {
   'debtNever':                  { key: 'dashboard.debtNever',                  zh: '无记录', en: '' },
 };
 
+/* ==================== test 域：影响面回归选择（v1.8.0 / REQ-077 B3b） ==================== */
+export const test: I18nDomain = {
+  changedTmpl:   { key: 'test.plan.changedTmpl',   zh: '改动文件 {count} 个（来源：{source}）', en: '' },
+  emptyTmpl:     { key: 'test.plan.emptyTmpl',     zh: 'diff 为空：没有需要跑的回归（exit 0）。', en: '' },
+  commandsTmpl:  { key: 'test.plan.commandsTmpl',  zh: '建议回归命令（可直接复制执行）：', en: '' },
+  fallbackTmpl:  { key: 'test.plan.fallbackTmpl',  zh: '影响面未命中 / 映射缺失 → 兜底全量回归：', en: '' },
+  noMapTmpl:     { key: 'test.plan.noMapTmpl',     zh: '未找到 {path}（{reason}）。', en: '' },
+  gitFailedTmpl: { key: 'test.plan.gitFailedTmpl', zh: '无法读取 git diff（{reason}）→ 兜底全量。', en: '' },
+};
+
 /* ==================== 聚合导出 ==================== */
 /** 所有功能域的聚合数组（供 i18n.ts 构建 Map 使用） */
 export const allDomains: Array<{ name: string; domain: I18nDomain }> = [
@@ -1646,4 +1663,5 @@ export const allDomains: Array<{ name: string; domain: I18nDomain }> = [
   { name: 'repl',         domain: repl },
   { name: 'req',          domain: req },
   { name: 'dashboard',    domain: dashboard },
+  { name: 'test',         domain: test },
 ];

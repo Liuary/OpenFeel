@@ -107,6 +107,7 @@ import { registerSetupCommand } from '../commands/setup.js';
 import { registerReqCommand } from '../commands/req.js';
 import { registerChoreCommand } from '../commands/chore.js';
 import { registerDevCommand } from '../commands/dev.js';
+import { registerTestCommand } from '../commands/test.js';
 
 registerInitCommand(program);
 registerFlowCommand(program);
@@ -128,6 +129,7 @@ registerSetupCommand(program);
 registerReqCommand(program);
 registerChoreCommand(program);
 registerDevCommand(program);
+registerTestCommand(program);
 
 // ── --help 国际化注入 ──
 // 在所有命令注册完成后，遍历 Commander 命令树，

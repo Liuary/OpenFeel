@@ -14,6 +14,8 @@ import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, readdirSync }
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { writeArchiveFile } from '../../src/core/flow-archive/archive-ops.js';
+import type { ArchiveFile } from '../../src/core/flow-archive/archive-file.js';
 
 const mockHome = vi.hoisted(() => ({ dir: '' }));
 vi.mock('node:os', async (importOriginal) => {
@@ -741,5 +743,399 @@ describe('flow archive 发布软门（REQ-030）', () => {
     expect(after.requirements ?? []).toEqual([]);
     const file = JSON.parse(readFileSync(archivePath('v1.0.0'), 'utf-8'));
     expect(file.requirements.map((r: { id: string }) => r.id)).toEqual(['REQ-042']);
+  });
+});
+
+// ═══════════════════════════════════════════════
+// v1.6.7 / REQ-078：archive delete（版本分片删除）
+// ═══════════════════════════════════════════════
+
+describe('archive delete（v1.6.7 / REQ-078）', () => {
+  let tmpDir: string;
+  let program: Command;
+  let logMock: ReturnType<typeof vi.fn>;
+  let errorMock: ReturnType<typeof vi.fn>;
+  let cwdMock: ReturnType<typeof vi.fn>;
+  let exitMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'openfeel-cmd-archive-delete-'));
+    mockHome.dir = tmpDir;
+    logMock = vi.spyOn(console, 'log').mockImplementation(() => {});
+    errorMock = vi.spyOn(console, 'error').mockImplementation(() => {});
+    cwdMock = vi.spyOn(process, 'cwd').mockReturnValue(tmpDir);
+    exitMock = vi.spyOn(process, 'exit').mockImplementation((() => {}) as never);
+    process.exitCode = 0;
+    program = new Command();
+    program.exitOverride();
+    registerArchiveCommand(program);
+  });
+
+  afterEach(() => {
+    resetJsonModeForTest();
+    rmSync(tmpDir, { recursive: true, force: true });
+    mockHome.dir = '';
+    logMock.mockRestore();
+    errorMock.mockRestore();
+    cwdMock.mockRestore();
+    exitMock.mockRestore();
+    process.exitCode = 0;
+  });
+
+  async function safeParse(args: string[]): Promise<void> {
+    try {
+      await program.parseAsync(args, { from: 'user' });
+    } catch (err) {
+      if (!(err instanceof CommanderError)) {
+        throw err;
+      }
+    }
+  }
+
+  const flowPath = (): string => join(tmpDir, '.openfeel', 'flow.json');
+  const shardPath = (v: string): string => join(tmpDir, '.openfeel', 'flow-archive', `${v}.json`);
+  const sha256Of = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+  function mkStage(name: string, phase: string): Record<string, unknown> {
+    return { name, phase, status: 'done', deps: [], ops: {} };
+  }
+
+  /**
+   * 初始化项目 + 写入任意分片夹具。
+   * @param shards 版本 → 分片覆盖字段（缺省 = 单 done 阶段、无审查/需求）
+   * @param archived `meta.archived_versions` 内容
+   * @param stages 活跃 flow.json 的阶段（STAGE_ACTIVE 夹具用）
+   */
+  function setupDelete(
+    shards: Array<{ version: string; file?: Partial<ArchiveFile> }>,
+    archived: string[],
+    stages: Record<string, unknown> = {},
+  ): void {
+    FlowManager.initFlow(tmpDir);
+    const mgr = new FlowManager(tmpDir);
+    mgr.setData({
+      meta: {
+        version: '1.0', project: 'DeleteTest', updated: new Date().toISOString(),
+        archived_versions: archived,
+      } as FlowData['meta'],
+      pipeline: { phase: 'plan_pending', current: { stage: '', op: '' }, retry: 0 },
+      stages,
+      reviews: [],
+      requirements: [],
+      log: [],
+    } as unknown as FlowData);
+    mgr.save();
+    for (const { version, file } of shards) {
+      writeArchiveFile(tmpDir, {
+        schemaVersion: 1,
+        version,
+        archived_at: '2026-12-01T00:00:00.000Z',
+        stages: { [`${version}-stage-01`]: mkStage(`${version}-stage-01`, 'done') },
+        reviews: [],
+        log: [],
+        counts: { stages: 1, reviews: 0, log: 0 },
+        ...file,
+      } as ArchiveFile);
+    }
+  }
+
+  /** 最近一份 stdout JSON */
+  function lastDoc(): Record<string, unknown> {
+    return JSON.parse(logMock.mock.calls[logMock.mock.calls.length - 1][0] as string) as Record<string, unknown>;
+  }
+
+  it('① 缺 <version> → CommanderError（非 0）', async () => {
+    await expect(program.parseAsync(['archive', 'delete'], { from: 'user' })).rejects.toBeInstanceOf(CommanderError);
+  });
+
+  it('② 未初始化 → NO_INIT envelope + exit 1（零写盘）', async () => {
+    setJsonMode(true);
+    await safeParse(['archive', 'delete', 'v1.0.0', '--confirm', 'v1.0.0', '--json']);
+
+    expect(process.exitCode).toBe(1);
+    const payload = lastDoc();
+    expect(Object.keys(payload)).toEqual(['schemaVersion', 'error']);
+    expect(payload.error).toMatchObject({ code: 'NO_INIT', kind: 'refusal' });
+    expect(existsSync(flowPath())).toBe(false);
+  });
+
+  it('③ 非法版本（../ 穿越 / vv1.2.3）→ INVALID_ARGUMENT + exit 1 + flow.json hash 不变', async () => {
+    setupDelete([{ version: 'v1.0.0' }], ['v1.0.0']);
+    const before = sha256Of(flowPath());
+    for (const bad of ['../evil', 'vv1.2.3', 'not-a-version']) {
+      logMock.mockClear();
+      setJsonMode(true);
+      await safeParse(['archive', 'delete', bad, '--confirm', bad, '--json']);
+      resetJsonModeForTest();
+      expect(process.exitCode).toBe(1);
+      const payload = lastDoc();
+      expect(payload.error).toMatchObject({ code: 'INVALID_ARGUMENT', kind: 'refusal' });
+      expect(sha256Of(flowPath())).toBe(before);
+      process.exitCode = 0;
+    }
+    expect(existsSync(shardPath('v1.0.0'))).toBe(true);
+  });
+
+  it('④ 缺 --confirm / --confirm 与版本不符 → INVALID_ARGUMENT + exit 1（零写盘）', async () => {
+    setupDelete([{ version: 'v1.0.0' }], ['v1.0.0']);
+    const before = sha256Of(flowPath());
+
+    // 缺 --confirm（非 dry-run 必填）
+    setJsonMode(true);
+    await safeParse(['archive', 'delete', 'v1.0.0', '--json']);
+    resetJsonModeForTest();
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().error).toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      kind: 'refusal',
+      detail: { version: 'v1.0.0', confirm: null },
+    });
+
+    // --confirm 不符
+    logMock.mockClear();
+    process.exitCode = 0;
+    setJsonMode(true);
+    await safeParse(['archive', 'delete', 'v1.0.0', '--confirm', 'v9.9.9', '--json']);
+    resetJsonModeForTest();
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().error).toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      detail: { version: 'v1.0.0', confirm: 'v9.9.9' },
+    });
+
+    // 零写盘：分片与 flow.json 均不变
+    expect(sha256Of(flowPath())).toBe(before);
+    expect(existsSync(shardPath('v1.0.0'))).toBe(true);
+    process.exitCode = 0;
+  });
+
+  it('⑤ 分片不存在 → reason=ARCHIVE_NOT_FOUND、removed:false、exit 1（零写盘）', async () => {
+    setupDelete([], ['v1.0.0']);
+    const before = sha256Of(flowPath());
+
+    await safeParse(['archive', 'delete', 'v9.9.9', '--confirm', 'v9.9.9', '--json']);
+
+    expect(process.exitCode).toBe(1);
+    const payload = lastDoc();
+    expect(Object.keys(payload)).toEqual(['schemaVersion', 'version', 'removed', 'path', 'reason']);
+    expect(payload.schemaVersion).toBe(1);
+    expect(payload.version).toBe('v9.9.9');
+    expect(payload.removed).toBe(false);
+    expect(payload.path).toBe(shardPath('v9.9.9'));
+    expect(payload.reason).toBe('ARCHIVE_NOT_FOUND');
+    expect(sha256Of(flowPath())).toBe(before);
+    process.exitCode = 0;
+  });
+
+  it('⑥ ARCHIVE_STAGE_ACTIVE：该版本仍在活跃 flow.json → 拒绝 + 零写盘', async () => {
+    setupDelete(
+      [{ version: 'v1.0.0' }],
+      ['v1.0.0'],
+      { 'v1.0.0-stage-02': mkStage('v1.0.0-stage-02', 'done') },
+    );
+    const before = sha256Of(flowPath());
+    const shardBefore = readFileSync(shardPath('v1.0.0'), 'utf-8');
+
+    await safeParse(['archive', 'delete', 'v1.0.0', '--confirm', 'v1.0.0', '--json']);
+
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().reason).toBe('ARCHIVE_STAGE_ACTIVE');
+    expect(lastDoc().removed).toBe(false);
+    expect(sha256Of(flowPath())).toBe(before);
+    expect(readFileSync(shardPath('v1.0.0'), 'utf-8')).toBe(shardBefore);
+    process.exitCode = 0;
+  });
+
+  it('⑦ ARCHIVE_STAGE_UNFINISHED：分片内 stage phase=running → 拒绝 + 零写盘', async () => {
+    setupDelete(
+      [{ version: 'v1.0.0', file: { stages: { 'v1.0.0-stage-01': mkStage('v1.0.0-stage-01', 'exec_running') } } }],
+      ['v1.0.0'],
+    );
+    const before = sha256Of(flowPath());
+
+    await safeParse(['archive', 'delete', 'v1.0.0', '--confirm', 'v1.0.0', '--json']);
+
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().reason).toBe('ARCHIVE_STAGE_UNFINISHED');
+    expect(sha256Of(flowPath())).toBe(before);
+    expect(existsSync(shardPath('v1.0.0'))).toBe(true);
+    process.exitCode = 0;
+  });
+
+  it('⑧ ARCHIVE_BLOCKING_REVIEW：分片内 open+blocking REV → 拒绝；blocking:false 的 open REV 不拒绝', async () => {
+    const blockingReview = {
+      id: 'REV-900', op: 'v1.0.0-stage-01.op-001', status: 'open', priority: 'high',
+      title: 'blocking', filed_by: 'reviewer', filed_at: '2026-12-01T00:00:00.000Z',
+    };
+    setupDelete(
+      [{ version: 'v1.0.0', file: { reviews: [blockingReview] } }],
+      ['v1.0.0'],
+    );
+    const before = sha256Of(flowPath());
+
+    await safeParse(['archive', 'delete', 'v1.0.0', '--confirm', 'v1.0.0', '--json']);
+
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().reason).toBe('ARCHIVE_BLOCKING_REVIEW');
+    expect(sha256Of(flowPath())).toBe(before);
+    expect(existsSync(shardPath('v1.0.0'))).toBe(true);
+
+    // 正控：同一分片但 blocking:false → dry-run 通过（无 reason）
+    rmSync(shardPath('v1.0.0'), { force: true });
+    writeArchiveFile(tmpDir, {
+      schemaVersion: 1,
+      version: 'v1.0.0',
+      archived_at: '2026-12-01T00:00:00.000Z',
+      stages: { 'v1.0.0-stage-01': mkStage('v1.0.0-stage-01', 'done') },
+      reviews: [{ ...blockingReview, blocking: false }],
+      log: [],
+      counts: { stages: 1, reviews: 1, log: 0 },
+    });
+    logMock.mockClear();
+    process.exitCode = 0;
+    await safeParse(['archive', 'delete', 'v1.0.0', '--dry-run', '--json']);
+    expect(process.exitCode).toBe(0);
+    expect(Object.keys(lastDoc())).toEqual(['schemaVersion', 'version', 'removed', 'path']);
+  });
+
+  it('⑨ requirements_present：含需求且无 --force → 拒绝并报需求数；--force → 删除', async () => {
+    const req = {
+      id: 'REQ-900', title: '归档需求', status: 'done', target_version: 'v1.0.0',
+      created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z',
+    };
+    const file = {
+      requirements: [req],
+      counts: { stages: 1, reviews: 0, log: 0, requirements: 1 },
+    } as Partial<ArchiveFile>;
+    setupDelete([{ version: 'v1.0.0', file }], ['v1.0.0']);
+    const before = sha256Of(flowPath());
+
+    // 人类模式：exit 1 + 报需求数 + 提示 --force
+    await safeParse(['archive', 'delete', 'v1.0.0', '--confirm', 'v1.0.0']);
+    expect(process.exitCode).toBe(1);
+    const stderr = errorMock.mock.calls.map((c) => c[0] as string).join('\n');
+    expect(stderr).toContain('1 条已归档需求');
+    expect(stderr).toContain('--force');
+    expect(sha256Of(flowPath())).toBe(before);
+    expect(existsSync(shardPath('v1.0.0'))).toBe(true);
+
+    // JSON 模式：reason=requirements_present + removed:false
+    logMock.mockClear();
+    process.exitCode = 0;
+    await safeParse(['archive', 'delete', 'v1.0.0', '--confirm', 'v1.0.0', '--json']);
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc()).toMatchObject({ removed: false, reason: 'requirements_present' });
+
+    // --force：放行并删除
+    logMock.mockClear();
+    process.exitCode = 0;
+    await safeParse(['archive', 'delete', 'v1.0.0', '--confirm', 'v1.0.0', '--force', '--json']);
+    expect(process.exitCode).toBe(0);
+    expect(lastDoc()).toMatchObject({ version: 'v1.0.0', removed: true });
+    expect(existsSync(shardPath('v1.0.0'))).toBe(false);
+  });
+
+  it('⑩ dry-run：exit 0 + removed:false + 无 reason + flow.json sha256 与分片均不变', async () => {
+    setupDelete([{ version: 'v1.0.0' }], ['v1.0.0']);
+    const before = sha256Of(flowPath());
+    const shardBefore = readFileSync(shardPath('v1.0.0'), 'utf-8');
+    const logLenBefore = (JSON.parse(readFileSync(flowPath(), 'utf-8')) as FlowData).log.length;
+
+    await safeParse(['archive', 'delete', 'v1.0.0', '--dry-run', '--json']);
+
+    expect(process.exitCode).toBe(0);
+    const payload = lastDoc();
+    expect(Object.keys(payload)).toEqual(['schemaVersion', 'version', 'removed', 'path']);
+    expect(payload.removed).toBe(false);
+    expect(payload.reason).toBeUndefined();
+    // 零写盘三证：flow.json 字节不变 / 分片内容不变 / 无 archive_delete 审计
+    expect(sha256Of(flowPath())).toBe(before);
+    expect(readFileSync(shardPath('v1.0.0'), 'utf-8')).toBe(shardBefore);
+    const after = JSON.parse(readFileSync(flowPath(), 'utf-8')) as FlowData;
+    expect(after.log.length).toBe(logLenBefore);
+    expect(after.meta.archived_versions).toEqual(['v1.0.0']);
+  });
+
+  it('⑪ 成功：removed:true + 分片不存在 + meta 少一项 + 日志末条 archive_delete + .bak 保留旧版本', async () => {
+    setupDelete([{ version: 'v1.0.0' }, { version: 'v1.1.0' }], ['v1.0.0', 'v1.1.0']);
+
+    await safeParse(['archive', 'delete', 'v1.0.0', '--confirm', 'v1.0.0', '--json']);
+
+    expect(process.exitCode).toBe(0);
+    const payload = lastDoc();
+    expect(Object.keys(payload)).toEqual(['schemaVersion', 'version', 'removed', 'path']);
+    expect(payload.removed).toBe(true);
+    expect(existsSync(shardPath('v1.0.0'))).toBe(false);
+    // 未删除的版本保持原样
+    expect(existsSync(shardPath('v1.1.0'))).toBe(true);
+
+    const after = JSON.parse(readFileSync(flowPath(), 'utf-8')) as FlowData;
+    expect(after.meta.archived_versions).toEqual(['v1.1.0']);
+    const last = after.log[after.log.length - 1];
+    expect(last.action).toBe('archive_delete');
+    expect(last.detail).toMatchObject({ version: 'v1.0.0', requirements: 0 });
+
+    // .bak 是删除前的旧版本（仍登记 v1.0.0）
+    const bak = JSON.parse(readFileSync(`${flowPath()}.bak`, 'utf-8')) as FlowData;
+    expect(bak.meta.archived_versions).toEqual(['v1.0.0', 'v1.1.0']);
+  });
+
+  it('⑫ 孤儿收敛：分片存在但索引未登记 → 允许删除，removed:true', async () => {
+    setupDelete([{ version: 'v1.0.0' }], []);
+
+    await safeParse(['archive', 'delete', 'v1.0.0', '--confirm', 'v1.0.0', '--json']);
+
+    expect(process.exitCode).toBe(0);
+    expect(lastDoc().removed).toBe(true);
+    expect(existsSync(shardPath('v1.0.0'))).toBe(false);
+    const after = JSON.parse(readFileSync(flowPath(), 'utf-8')) as FlowData;
+    expect(after.meta.archived_versions).toEqual([]);
+  });
+
+  it('⑬ 选项位置：--force / --json 写在 delete 之后与之前（父命令绑定）行为一致', async () => {
+    setupDelete([{ version: 'v1.0.0' }, { version: 'v1.1.0' }], ['v1.0.0', 'v1.1.0']);
+
+    // 子命令之后
+    await safeParse(['archive', 'delete', 'v1.0.0', '--force', '--json', '--confirm', 'v1.0.0']);
+    expect(process.exitCode).toBe(0);
+    const afterDoc = lastDoc();
+    expect(Object.keys(afterDoc)).toEqual(['schemaVersion', 'version', 'removed', 'path']);
+    expect(afterDoc.removed).toBe(true);
+
+    // 父命令之前（Commander 14 会把同名 --force / --json 绑到父命令）
+    logMock.mockClear();
+    process.exitCode = 0;
+    await safeParse(['archive', '--force', '--json', 'delete', 'v1.1.0', '--confirm', 'v1.1.0']);
+    expect(process.exitCode).toBe(0);
+    const beforeDoc = lastDoc();
+    expect(Object.keys(beforeDoc)).toEqual(['schemaVersion', 'version', 'removed', 'path']);
+    expect(beforeDoc.removed).toBe(true);
+    expect(beforeDoc.version).toBe('v1.1.0');
+    // 两种位置都真的删了分片
+    expect(existsSync(shardPath('v1.0.0'))).toBe(false);
+    expect(existsSync(shardPath('v1.1.0'))).toBe(false);
+  });
+
+  it('⑭ i18n en：delete 输出/帮助键无 CJK', () => {
+    for (const [key, vars] of [
+      ['archive.delete.okTmpl', { version: 'v1.0.0' }],
+      ['archive.delete.dryRunTmpl', { version: 'v1.0.0', stages: '1', reviews: '0', log: '0' }],
+      ['archive.delete.notFoundTmpl', { version: 'v1.0.0', path: 'p' }],
+      ['archive.delete.stageActiveTmpl', { version: 'v1.0.0' }],
+      ['archive.delete.stageUnfinishedTmpl', { version: 'v1.0.0' }],
+      ['archive.delete.blockingReviewTmpl', { version: 'v1.0.0' }],
+      ['archive.delete.requirementsTmpl', { version: 'v1.0.0', n: '1' }],
+      ['archive.delete.confirmRequiredTmpl', { version: 'v1.0.0' }],
+      ['archive.delete.confirmMismatchTmpl', { version: 'v1.0.0', confirm: 'v9.9.9' }],
+      ['archive.delete.shardDeleteFailedTmpl', { version: 'v1.0.0', msg: 'm' }],
+      ['help.archive.delete', {}],
+      ['help.archive.delete.argversion', {}],
+      ['help.archive.delete.dryRun', {}],
+      ['help.archive.delete.force', {}],
+      ['help.archive.delete.confirm', {}],
+      ['help.archive.delete.json', {}],
+    ] as Array<[string, Record<string, string>]>) {
+      expect(/[\u4e00-\u9fff]/.test(t(key, 'en', vars))).toBe(false);
+    }
   });
 });

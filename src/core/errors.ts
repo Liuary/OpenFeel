@@ -2,7 +2,7 @@
  * CLI 稳定错误码表（v1.2.2-stage-95 op-002）
  *
  * 职责：提供 `code → kind → exitCode` 的**单一权威**映射，供命令层与测试共用。
- * 契约：`docs/json-contract.md` §3（22 行，逐行同源）；本文件为唯一实现来源，命令层不得硬编码 kind / exitCode。
+ * 契约：`docs/json-contract.md` §3（26 行，逐行同源）；本文件为唯一实现来源，命令层不得硬编码 kind / exitCode。
  * 边界：仅定义分类，不承担输出控制（envelope / stderr 归 `src/commands/shared/errors.ts`）。
  */
 
@@ -20,7 +20,7 @@ export interface CliErrorSpec {
 }
 
 /**
- * 22 个稳定错误码（kind 与 exitCode 内嵌，禁止命令层自行推导）。
+ * 26 个稳定错误码（kind 与 exitCode 内嵌，禁止命令层自行推导）。
  * 顺序与 `docs/json-contract.md` §3 逐行一致。
  */
 export const CLI_ERROR_CODES = {
@@ -55,12 +55,20 @@ export const CLI_ERROR_CODES = {
   VERIFY_COMMAND_FAILED: { code: 'VERIFY_COMMAND_FAILED', kind: 'refusal', exitCode: 1 },
   // v1.8.0 / REQ-076 B2：已 done 需求的收口重放载荷与已记录不一致 → 拒绝且零写盘（同载荷走 changed:false）
   REQ_ALREADY_DONE: { code: 'REQ_ALREADY_DONE', kind: 'refusal', exitCode: 1 },
+  // v1.6.7 / REQ-078：archive delete —— 目标分片不存在（或存在但不可解析，按不存在处理）；零写盘
+  ARCHIVE_NOT_FOUND: { code: 'ARCHIVE_NOT_FOUND', kind: 'refusal', exitCode: 1 },
+  // v1.6.7 / REQ-078：archive delete —— 该版本在活跃 flow.json 里仍有阶段（不是已归档版本）；零写盘
+  ARCHIVE_STAGE_ACTIVE: { code: 'ARCHIVE_STAGE_ACTIVE', kind: 'refusal', exitCode: 1 },
+  // v1.6.7 / REQ-078：archive delete —— 分片内仍有非 done 阶段；零写盘
+  ARCHIVE_STAGE_UNFINISHED: { code: 'ARCHIVE_STAGE_UNFINISHED', kind: 'refusal', exitCode: 1 },
+  // v1.6.7 / REQ-078：archive delete —— 分片内仍有 blocking open 审查；零写盘
+  ARCHIVE_BLOCKING_REVIEW: { code: 'ARCHIVE_BLOCKING_REVIEW', kind: 'refusal', exitCode: 1 },
 } as const;
 
 /** 稳定错误码联合类型（由码表键派生，防字符串漂移） */
 export type CliErrorCode = keyof typeof CLI_ERROR_CODES;
 
-/** 有序 22 行映射表（顺序与契约文档 §3 逐行一致，供测试逐行断言） */
+/** 有序 26 行映射表（顺序与契约文档 §3 逐行一致，供测试逐行断言） */
 export const CLI_ERROR_TABLE: readonly CliErrorSpec[] = [
   CLI_ERROR_CODES.NO_INIT,
   CLI_ERROR_CODES.INVALID_ARGUMENT,
@@ -84,6 +92,11 @@ export const CLI_ERROR_TABLE: readonly CliErrorSpec[] = [
   CLI_ERROR_CODES.REQ_VERIFY_REQUIRED,
   CLI_ERROR_CODES.VERIFY_COMMAND_FAILED,
   CLI_ERROR_CODES.REQ_ALREADY_DONE,
+  // v1.6.7 / REQ-078：archive delete 的四类硬拒绝（顺序 = 判定顺序：不存在 → 仍在活跃集 → 未完成 → 阻塞审查）
+  CLI_ERROR_CODES.ARCHIVE_NOT_FOUND,
+  CLI_ERROR_CODES.ARCHIVE_STAGE_ACTIVE,
+  CLI_ERROR_CODES.ARCHIVE_STAGE_UNFINISHED,
+  CLI_ERROR_CODES.ARCHIVE_BLOCKING_REVIEW,
 ];
 
 /**

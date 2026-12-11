@@ -489,6 +489,43 @@ function gateCoversGuardWarning(gate) {
  * @param {FeelToolContext} context
  * @returns {Array<Record<string, any>>}
  */
+/** `archive delete`（出口 #54）的五类拒绝 reason → 人话（v1.6.7 / REQ-078） */
+const ARCHIVE_DELETE_REASON_HINT = {
+  ARCHIVE_NOT_FOUND: '归档分片不存在（或已损坏不可解析）',
+  ARCHIVE_STAGE_ACTIVE: '该版本在活跃 flow.json 里仍有阶段，不是已归档版本',
+  ARCHIVE_STAGE_UNFINISHED: '归档分片里仍有未完成阶段',
+  ARCHIVE_BLOCKING_REVIEW: '归档分片里仍有阻塞 open 审查',
+  requirements_present: '归档分片里含已归档需求，删除会一并丢失',
+};
+
+/**
+ * 把 `archive delete --json` 的 legacy 拒绝翻译成带稳定码的 FeelError。
+ * 拒绝文档形状 = `{schemaVersion,version,removed,path,reason}`（无 `error` 键），
+ * 因此 adapters/cli.js 的 errorFromResult 只能给 FEEL_CLI_REFUSED —— 这里按 `reason` 重抛。
+ * @param {unknown} error cli.json 抛出的错误
+ * @param {string} version 目标版本（用户输入原值）
+ */
+function archiveDeleteRefusal(error, version) {
+  if (!(error instanceof FeelError)) return error;
+  const stdout = typeof error.detail?.stdout === 'string' ? error.detail.stdout : '';
+  let doc;
+  try {
+    doc = JSON.parse(stdout);
+  } catch {
+    return error; // 非 #54 形态（envelope / 用法错误）→ 原样透传
+  }
+  const reason = doc?.reason;
+  if (typeof reason !== 'string' || reason === '') return error;
+  const hint = ARCHIVE_DELETE_REASON_HINT[reason] ?? '删除判定未通过';
+  const next = reason === 'requirements_present'
+    ? '确认要连需求数据一起删除，请以 force=true 重试。'
+    : '请先修正归档分片或活跃集状态（或换一个版本号），本次零写盘。';
+  return new FeelError(
+    `归档版本 ${version} 删除被拒绝（${reason}）：${hint}。${next}`,
+    { kind: 'refusal', code: reason, detail: { ...error.detail, version, reason } },
+  );
+}
+
 export function createTools(context) {
   const { cli } = context;
 
@@ -1547,14 +1584,15 @@ export function createTools(context) {
   const feelArchive = {
     name: 'feel_archive',
     description:
-      '版本管理。action=list 列出已归档版本；action=show 查看某归档版本；action=create 执行 flow.json 版本分片归档（判据门：该版本全部阶段 done **且** 无 blocking open REV；**无 force 覆盖**；归档后该版本阶段**与该版本的终态需求**从 flow.json 移除，移入归档文件）；action=stage_summary 是**另一个**功能（顶层 openfeel archive <stage>，生成阶段摘要到 .openfeel/log/，不动 flow.json）。**发布软门（v1.5.8 / REQ-030）**：该版本仍有未完成需求（非 done/cancelled/rejected）时缺省拒绝且零写盘，须先 `feel_req action=rollover` 顺延，或显式传 allow_unfinished=true 放行。v1.2.4 起 stage_summary **拒绝覆盖**已存在的归档文件（`ARCHIVE_EXISTS`，零写盘）；确需覆盖须传 force=true。',
+      '版本管理。action=list 列出已归档版本；action=show 查看某归档版本；action=create 执行 flow.json 版本分片归档（判据门：该版本全部阶段 done **且** 无 blocking open REV；**无 force 覆盖**；归档后该版本阶段**与该版本的终态需求**从 flow.json 移除，移入归档文件）；action=delete 删除误归档的版本分片并从 flow.json 索引移除（**不可逆**：缺省拒绝 `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW` / `ARCHIVE_NOT_FOUND` 四类，分片含已归档需求时须 force=true；dry_run=true 只预览零写盘）；action=stage_summary 是**另一个**功能（顶层 openfeel archive <stage>，生成阶段摘要到 .openfeel/log/，不动 flow.json）。**发布软门（v1.5.8 / REQ-030）**：该版本仍有未完成需求（非 done/cancelled/rejected）时缺省拒绝且零写盘，须先 `feel_req action=rollover` 顺延，或显式传 allow_unfinished=true 放行。v1.2.4 起 stage_summary **拒绝覆盖**已存在的归档文件（`ARCHIVE_EXISTS`，零写盘）；确需覆盖须传 force=true。',
     parameters: {
-      action: stringEnum(['list', 'show', 'create', 'stage_summary'], '操作。', { required: true }),
-      version: string('版本号（如 v1.2.0；前缀 v 可省略）。show/create 必需。'),
+      action: stringEnum(['list', 'show', 'create', 'delete', 'stage_summary'], '操作。', { required: true }),
+      version: string('版本号（如 v1.2.0；前缀 v 可省略）。show/create/delete 必需。'),
       stage: string('阶段 ID（stage_summary 必需）。'),
-      dry_run: boolean('create 仅预览判据与将归档内容，零写盘。'),
+      dry_run: boolean('create 仅预览判据与将归档内容，零写盘；delete 仅预览删除判定（免 confirm，零写盘）。'),
       allow_unfinished: boolean('create 显式放行「该版本仍有未完成需求」（发布软门；缺省拒绝）。'),
-      force: boolean('stage_summary 覆盖已存在的归档文件（默认拒绝；覆盖会冲掉既有摘要）。'),
+      force: boolean('stage_summary 覆盖已存在的归档文件（默认拒绝；覆盖会冲掉既有摘要）；delete 放行「分片含已归档需求」（需求数据随分片删除）。'),
+      confirm: boolean('delete 破坏性确认（false/省略 = 由工具自动传 `--confirm <version>` 版本回显；显式 false 则不传，用于观测拒绝形态）。'),
       project: string('项目根目录。'),
     },
     output: { schema: envelopeSchema(), render: renderEnvelope },
@@ -1588,6 +1626,32 @@ export function createTools(context) {
               data,
               summary: args.dry_run === true ? `归档判据预演（${version}）：未写盘。` : `版本 ${version} 已分片归档。`,
             };
+          });
+        }
+        case 'delete': {
+          // v1.6.7 / REQ-078：delete 出口 #54 的拒绝是 **legacy 形态**（`{schemaVersion,version,removed,path,reason}`，
+          // 无 `error` 键），adapters/cli.js 只能给 FEEL_CLI_REFUSED；这里按 `reason` 重抛，让模型看到稳定码。
+          const version = requireArg(args, 'version', action);
+          const argv = ['archive', 'delete', version, '--json'];
+          pushFlag(argv, '--dry-run', args.dry_run);
+          pushFlag(argv, '--force', args.force);
+          // confirm 缺省（true）= 自动传版本回显串；显式 false 时不传（用于观测拒绝形态）
+          if (args.dry_run !== true && args.confirm !== false) {
+            argv.push('--confirm', version);
+          }
+          return envelope(action, async () => {
+            try {
+              const data = await cli.json(argv, opts);
+              const removed = data?.removed === true;
+              return {
+                data,
+                summary: args.dry_run === true
+                  ? `删除预演（${version}）：${removed ? '可删除' : '可删除（未写盘）'}。`
+                  : `归档版本 ${version} 已删除（分片 + 索引）。`,
+              };
+            } catch (error) {
+              throw archiveDeleteRefusal(error, version);
+            }
           });
         }
         case 'stage_summary': {

@@ -734,6 +734,17 @@ export const archive: I18nDomain = {
   'generatedSkill':              { key: 'archive.generatedSkill',              zh: '生成的 Skill',                            en: '' },
   'skillSkippedTmpl':            { key: 'archive.skillSkippedTmpl',            zh: 'Skill 已存在，未覆盖: {skill}（如需覆盖请使用 --force）', en: '' },
   'errorInvalidSkillTmpl':       { key: 'archive.errorInvalidSkillTmpl',       zh: '错误：非法 skill slug "{skill}"（应为小写字母/数字/连字符，如 openfeel-archive）。', en: '' },
+  // archive delete（v1.6.7 / REQ-078：版本分片删除）
+  'delete.okTmpl':               { key: 'archive.delete.okTmpl',               zh: '✓ 已删除归档版本 {version}：分片已移除，索引已清理（flow.json 已写入，旧版本保留为 .bak）', en: '' },
+  'delete.dryRunTmpl':           { key: 'archive.delete.dryRunTmpl',           zh: '[dry-run] 将删除归档版本 {version}（阶段 {stages} / 审查 {reviews} / 日志 {log}）；未写盘', en: '' },
+  'delete.notFoundTmpl':         { key: 'archive.delete.notFoundTmpl',         zh: '错误：归档版本 {version} 不存在或不可读（{path}）；拒绝删除（零写盘）', en: '' },
+  'delete.stageActiveTmpl':      { key: 'archive.delete.stageActiveTmpl',      zh: '错误：版本 {version} 仍存在于活跃 flow.json（含该版本的阶段）；拒绝删除（零写盘）', en: '' },
+  'delete.stageUnfinishedTmpl':  { key: 'archive.delete.stageUnfinishedTmpl',  zh: '错误：归档版本 {version} 仍含未完成阶段（phase 非 done）；拒绝删除（零写盘）', en: '' },
+  'delete.blockingReviewTmpl':   { key: 'archive.delete.blockingReviewTmpl',   zh: '错误：归档版本 {version} 仍含阻塞 open 审查；拒绝删除（零写盘）', en: '' },
+  'delete.requirementsTmpl':     { key: 'archive.delete.requirementsTmpl',     zh: '错误：归档版本 {version} 含 {n} 条已归档需求，删除会一并丢失；确认要删请加 --force（零写盘）', en: '' },
+  'delete.confirmRequiredTmpl':  { key: 'archive.delete.confirmRequiredTmpl',  zh: '错误：删除不可逆，请用 --confirm {version} 复述版本号（零写盘）', en: '' },
+  'delete.confirmMismatchTmpl':  { key: 'archive.delete.confirmMismatchTmpl',  zh: '错误：--confirm 与目标版本不符（{confirm} ≠ {version}）；拒绝删除（零写盘）', en: '' },
+  'delete.shardDeleteFailedTmpl': { key: 'archive.delete.shardDeleteFailedTmpl', zh: '错误：flow.json 索引已清理，但删除分片 {version} 失败（{msg}）；请重跑同一条命令收尾（幂等）。', en: '' },
 };
 
 /* ==================== roadmap 域：路线图命令 ==================== */
@@ -1055,6 +1066,12 @@ export const help: I18nDomain = {
   'archive.json':          { key: 'help.archive.json',          zh: '以 JSON 输出 { schemaVersion, stage, archivePath, opsCount, reviewsCount, knowledgeExtracts, generated }', en: '' },
   'archive.force':         { key: 'help.archive.force',         zh: '显式覆盖已存在的归档文件（缺省拒绝覆盖，零写盘；同时覆盖已存在的发布说明与 skill）', en: '' },
   'archive.skill':         { key: 'help.archive.skill',         zh: '按探测到的 harness 生成开发 skill（slug：小写字母/数字/连字符，如 openfeel-archive）', en: '' },
+  'archive.delete':        { key: 'help.archive.delete',        zh: '删除指定版本的归档分片并清理索引（误归档清理；不可逆，需 --confirm 复述版本号）', en: '' },
+  'archive.delete.argversion': { key: 'help.archive.delete.argversion', zh: '版本号（如 v1.1.7；前缀 v 可省略）', en: '' },
+  'archive.delete.dryRun': { key: 'help.archive.delete.dryRun', zh: '仅预览（照常判定四类拒绝；零写盘，免 --confirm）', en: '' },
+  'archive.delete.force':  { key: 'help.archive.delete.force',  zh: '放行「分片含已归档需求」（缺省拒绝并报告需求数；需求数据会随分片一并删除）', en: '' },
+  'archive.delete.confirm': { key: 'help.archive.delete.confirm', zh: '破坏性确认：必须原样复述目标版本号（如 --confirm v1.1.7），不是布尔开关', en: '' },
+  'archive.delete.json':   { key: 'help.archive.delete.json',   zh: '以 JSON 输出 { schemaVersion, version, removed, path }（拒绝时末位追加 reason）', en: '' },
 
   // roadmap
   'roadmap':               { key: 'help.roadmap',               zh: '分期大纲管理', en: '' },

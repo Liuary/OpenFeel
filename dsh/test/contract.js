@@ -384,6 +384,22 @@ async function main() {
     assert(/allow_unfinished/.test(archiveTool.description ?? ''), 'feel_archive.description 应提到 allow_unfinished');
   });
 
+  await check('v1.6.7 / REQ-078：feel_archive 扩 delete（工具数仍 15）', () => {
+    const archiveTool = tools.find((tool) => tool.name === 'feel_archive');
+    assert(archiveTool, '缺少 feel_archive 工具');
+    const actions = archiveTool.parameters.properties.action.enum;
+    for (const action of ['list', 'show', 'create', 'delete', 'stage_summary']) {
+      assert(actions.includes(action), `feel_archive.action 缺枚举值 ${action}`);
+    }
+    assert(archiveTool.parameters.properties.version?.type === 'string', 'feel_archive.version 应为 string');
+    assert(archiveTool.parameters.properties.dry_run?.type === 'boolean', 'feel_archive.dry_run 应为 boolean');
+    assert(archiveTool.parameters.properties.force?.type === 'boolean', 'feel_archive.force 应为 boolean');
+    assert(archiveTool.parameters.properties.confirm?.type === 'boolean', 'feel_archive.confirm 应为 boolean（破坏性确认，工具层自动传 --confirm <version>）');
+    assert(/action=delete/.test(archiveTool.description ?? ''), 'feel_archive.description 应提到 action=delete');
+    // 只扩 action 与参数，**不新增工具**（工具数仍 15）
+    assert(tools.length === 15, `工具数应保持 15，实际 ${tools.length}`);
+  });
+
   await check('v1.6.0 / REQ-055+REQ-059：feel_dev 与 feel_req action=body 参数合法', () => {
     const devTool = tools.find((tool) => tool.name === 'feel_dev');
     assert(devTool, '缺少 feel_dev 工具');

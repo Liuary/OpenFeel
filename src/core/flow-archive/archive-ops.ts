@@ -5,7 +5,7 @@
  * 写盘与锁复用 src/core/fs/ 工具层（原子写模式 + 建议性文件锁模式）；
  * 归档锁名 `flow-archive` 与 flow 锁**不嵌套**（裁定 P；核验 A19）。
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWriteFileSync } from '../fs/atomic-write.js';
 import { withFileLock, projectLockPath } from '../fs/file-lock.js';
@@ -77,6 +77,35 @@ export function writeArchiveFile(projectPath: string, file: ArchiveFile): void {
   withFileLock(lockPath, () => {
     atomicWriteFileSync(filePath, JSON.stringify(file, null, 2) + '\n', { backup: false });
   });
+}
+
+/**
+ * 删除归档文件（v1.6.7 / REQ-078；与 `writeArchiveFile` **同锁同路径单点**）。
+ *
+ * 事务位置由调用方保证：命令层**先** `save()`（索引移除 + 审计落盘）**后**调本函数，
+ * 删除失败时 flow.json 已收敛，重跑幂等。
+ * @returns 是否真的删除了文件（false = 文件本就不存在，视为已收敛）
+ * @throws 版本字符串非法（路径穿越防御，零删除）或删除失败
+ */
+export function deleteArchiveFile(projectPath: string, version: string): boolean {
+  if (!isValidArchiveVersion(version)) {
+    // 破坏性删路径默认拒绝：非法版本（含路径分隔符/非版本形态）零删除
+    throw new Error(`归档版本非法：${version}`);
+  }
+  const filePath = getArchiveFilePath(projectPath, version);
+  if (!existsSync(filePath)) {
+    return false; // 幂等：已不存在（孤儿索引 / 上一次重跑已收尾）
+  }
+  const lockPath = projectLockPath(projectPath, ARCHIVE_LOCK_NAME);
+  let removed = false;
+  withFileLock(lockPath, () => {
+    if (!existsSync(filePath)) {
+      return; // 锁内复查：并发删除者已收尾
+    }
+    unlinkSync(filePath);
+    removed = true;
+  });
+  return removed;
 }
 
 /**
@@ -256,6 +285,25 @@ export function addArchivedVersion(data: FlowData, version: string): boolean {
     return false; // 幂等：重复登记不追加
   }
   data.meta.archived_versions = [...existing, version];
+  return true;
+}
+
+/**
+ * 移除已归档版本（v1.6.7 / REQ-078；与 `addArchivedVersion` 对称，**纯内存**，不写盘）。
+ *
+ * 语义：仅从 `meta.archived_versions` 过滤掉该版本；键**保留为空数组**（既有键/键序只增不改，
+ * 不移除 `archived_versions` 键）。`meta` 缺失 → 不注入（返回 false）。
+ * @returns 是否真的移除了条目（false = 未登记，no-op）
+ */
+export function removeArchivedVersion(data: FlowData, version: string): boolean {
+  if (!data.meta) {
+    return false; // 防御：缺 meta 的存量/损坏数据不改结构（与 add 的补齐策略不同——删除不注入）
+  }
+  const existing = getArchivedVersions(data);
+  if (!existing.includes(version)) {
+    return false; // 幂等：未登记（孤儿分片）不产生变更
+  }
+  data.meta.archived_versions = existing.filter((v) => v !== version);
   return true;
 }
 

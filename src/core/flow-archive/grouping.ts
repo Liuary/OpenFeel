@@ -103,15 +103,26 @@ function versionOfReviewOp(op: string): string | null {
 }
 
 /**
+ * 「阻塞 open」审查谓词（只读纯函数；**blocking 口径全仓唯一**，v1.6.7 / REQ-078 抽出）。
+ *
+ * 判据：`blocking !== false && status === 'open'` —— blocking 缺省（undefined）= 阻塞。
+ * 抽出的目的：活跃集判定（`listBlockingOpenRevsForVersion`）与归档文件判定
+ * （`archive-delete.ts` 的删除前四类拒绝）**共用同一口径**，防两套判断漂移。
+ */
+export function isBlockingOpenReview(r: ReviewItem): boolean {
+  return !!r && r.blocking !== false && r.status === 'open';
+}
+
+/**
  * 版本作用域内的「阻塞 open」审查条目（只读纯函数；返回新数组副本，push 不影响 data.reviews）。
  *
  * 谓词为**全仓唯一**口径（对齐 `flow-manager.ts:1456`/`:1570`；REV-79-002）：
- * `r.blocking !== false && r.status === 'open'` —— blocking 缺省（undefined）= 阻塞。
+ * 复用 `isBlockingOpenReview`（v1.6.7 / REQ-078 抽出，删除判定同源）。
  * 版本作用域解析与 splitForArchive **同源**（复用本文件私有 versionOfReviewOp）。
  */
 export function listBlockingOpenRevsForVersion(data: FlowData, version: string): ReviewItem[] {
   return (data.reviews ?? []).filter(
-    (r) => versionOfReviewOp(r.op) === version && r.blocking !== false && r.status === 'open',
+    (r) => versionOfReviewOp(r.op) === version && isBlockingOpenReview(r),
   );
 }
 

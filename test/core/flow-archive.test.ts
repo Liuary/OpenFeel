@@ -29,7 +29,10 @@ import {
   findArchivedRequirement,
   archivedRequirementMaxSeq,
   maxRequirementSeq,
+  deleteArchiveFile,
+  removeArchivedVersion,
 } from '../../src/core/flow-archive/archive-ops.js';
+import { evaluateArchiveDelete } from '../../src/core/flow-archive/archive-delete.js';
 import {
   ARCHIVE_SCHEMA_VERSION,
   type ArchiveFile,
@@ -1011,5 +1014,138 @@ describe('archivedRequirementMaxSeq / maxRequirementSeq（v1.5.17）', () => {
       counts: { stages: 0, reviews: 0, log: 0, requirements: 1 },
     }));
     expect(archivedRequirementMaxSeq(tmpDir)).toBe(5);
+  });
+});
+
+// ═══════════════════════════════════════════════
+// v1.6.7 / REQ-078：archive delete 原语与判定
+// ═══════════════════════════════════════════════
+
+describe('deleteArchiveFile（v1.6.7 / REQ-078）', () => {
+  it('合法版本且文件存在 → 删除并返回 true', () => {
+    writeArchiveFile(tmpDir, makeArchiveFile('v1.1.7'));
+    expect(existsSync(getArchiveFilePath(tmpDir, 'v1.1.7'))).toBe(true);
+    expect(deleteArchiveFile(tmpDir, 'v1.1.7')).toBe(true);
+    expect(existsSync(getArchiveFilePath(tmpDir, 'v1.1.7'))).toBe(false);
+  });
+
+  it('文件不存在 → false（幂等，不抛）', () => {
+    expect(deleteArchiveFile(tmpDir, 'v1.1.7')).toBe(false);
+  });
+
+  it('非法版本 → 抛错且零删除（路径穿越防御）', () => {
+    writeArchiveFile(tmpDir, makeArchiveFile('v1.1.7'));
+    for (const bad of ['../v1.1.7', 'vv1.1.7', 'v1.1.7/../../x', '']) {
+      expect(() => deleteArchiveFile(tmpDir, bad)).toThrow();
+    }
+    expect(existsSync(getArchiveFilePath(tmpDir, 'v1.1.7'))).toBe(true);
+  });
+
+  it('重复删除 → 第二次 false（收敛）', () => {
+    writeArchiveFile(tmpDir, makeArchiveFile('v1.1.7'));
+    expect(deleteArchiveFile(tmpDir, 'v1.1.7')).toBe(true);
+    expect(deleteArchiveFile(tmpDir, 'v1.1.7')).toBe(false);
+  });
+});
+
+describe('removeArchivedVersion（v1.6.7 / REQ-078）', () => {
+  it('已登记 → 移除并返回 true；其他版本顺序不变', () => {
+    const data = makeData();
+    addArchivedVersion(data, 'v1.0.0');
+    addArchivedVersion(data, 'v1.1.0');
+    addArchivedVersion(data, 'v1.2.0');
+    expect(removeArchivedVersion(data, 'v1.1.0')).toBe(true);
+    expect(getArchivedVersions(data)).toEqual(['v1.0.0', 'v1.2.0']);
+  });
+
+  it('未登记 → false 且数组逐字不变（幂等）', () => {
+    const data = makeData();
+    addArchivedVersion(data, 'v1.0.0');
+    const before = JSON.stringify(data.meta.archived_versions);
+    expect(removeArchivedVersion(data, 'v9.9.9')).toBe(false);
+    expect(JSON.stringify(data.meta.archived_versions)).toBe(before);
+  });
+
+  it('移除末项 → 保留空数组键（既有键序只增不改）', () => {
+    const data = makeData();
+    addArchivedVersion(data, 'v1.0.0');
+    expect(removeArchivedVersion(data, 'v1.0.0')).toBe(true);
+    expect(data.meta.archived_versions).toEqual([]);
+    expect('archived_versions' in data.meta).toBe(true);
+  });
+
+  it('meta 缺失 → 返回 false 且**不注入** meta', () => {
+    const data = makeData();
+    delete (data as { meta?: unknown }).meta;
+    expect(removeArchivedVersion(data, 'v1.0.0')).toBe(false);
+    expect((data as { meta?: unknown }).meta).toBeUndefined();
+  });
+});
+
+describe('evaluateArchiveDelete（判定顺序与五分支）', () => {
+  const version = 'v1.1.7';
+
+  it('分片缺失 → ARCHIVE_NOT_FOUND（不进入内容判定）', () => {
+    const data = makeData({ stages: { 'v1.1.7-stage-73': makeStage('exec_running') } });
+    expect(evaluateArchiveDelete(data, null, version)).toEqual({ reason: 'ARCHIVE_NOT_FOUND', requirements: 0 });
+  });
+
+  it('该版本仍在活跃 stages → ARCHIVE_STAGE_ACTIVE（优先于未完成/阻塞）', () => {
+    const data = makeData({ stages: { 'v1.1.7-stage-73': makeStage('done') } });
+    const file = makeArchiveFile(version, {
+      stages: { 'v1.1.7-stage-73': makeStage('exec_running') },
+      reviews: [{ ...makeReview('v1.1.7-stage-73.op-001'), status: 'open', blocking: true }],
+      requirements: [makeReq('REQ-001', 'done')],
+      counts: { stages: 1, reviews: 1, log: 0, requirements: 1 },
+    });
+    expect(evaluateArchiveDelete(data, file, version).reason).toBe('ARCHIVE_STAGE_ACTIVE');
+  });
+
+  it('分片内 phase !== done → ARCHIVE_STAGE_UNFINISHED', () => {
+    const data = makeData();
+    const file = makeArchiveFile(version, {
+      stages: { 'v1.1.7-stage-73': makeStage('review_pending') },
+    });
+    expect(evaluateArchiveDelete(data, file, version).reason).toBe('ARCHIVE_STAGE_UNFINISHED');
+  });
+
+  it('分片内 blocking open REV → ARCHIVE_BLOCKING_REVIEW；blocking:false 不拒绝', () => {
+    const data = makeData();
+    const blocking = makeArchiveFile(version, {
+      reviews: [{ ...makeReview('v1.1.7-stage-73.op-001'), status: 'open', blocking: true }],
+    });
+    expect(evaluateArchiveDelete(data, blocking, version).reason).toBe('ARCHIVE_BLOCKING_REVIEW');
+    // blocking 缺省 = 阻塞
+    const implicit = makeArchiveFile(version, {
+      reviews: [{ ...makeReview('v1.1.7-stage-73.op-001'), status: 'open' }],
+    });
+    expect(evaluateArchiveDelete(data, implicit, version).reason).toBe('ARCHIVE_BLOCKING_REVIEW');
+    // 显式 blocking:false → 不拒绝
+    const nonBlocking = makeArchiveFile(version, {
+      reviews: [{ ...makeReview('v1.1.7-stage-73.op-001'), status: 'open', blocking: false }],
+    });
+    expect(evaluateArchiveDelete(data, nonBlocking, version)).toEqual({ reason: null, requirements: 0 });
+  });
+
+  it('含需求且未 force → requirements_present（报需求数）；force → 放行', () => {
+    const data = makeData();
+    const file = makeArchiveFile(version, {
+      requirements: [makeReq('REQ-001', 'done'), makeReq('REQ-002', 'cancelled')],
+      counts: { stages: 0, reviews: 0, log: 0, requirements: 2 },
+    });
+    expect(evaluateArchiveDelete(data, file, version)).toEqual({
+      reason: 'requirements_present',
+      requirements: 2,
+    });
+    expect(evaluateArchiveDelete(data, file, version, { force: true })).toEqual({
+      reason: null,
+      requirements: 2,
+    });
+  });
+
+  it('干净分片 → 允许删除（reason null）；无 requirements 段 → 计数 0', () => {
+    const data = makeData();
+    const file = makeArchiveFile(version, { stages: { 'v1.1.7-stage-73': makeStage('done') } });
+    expect(evaluateArchiveDelete(data, file, version)).toEqual({ reason: null, requirements: 0 });
   });
 });

@@ -703,6 +703,17 @@ export const archive: I18nDomain = {
   'generatedSkill':              { key: 'archive.generatedSkill',              zh: '', en: 'Generated Skill' },
   'skillSkippedTmpl':            { key: 'archive.skillSkippedTmpl',            zh: '', en: 'Skill already exists, not overwritten: {skill} (pass --force to overwrite)' },
   'errorInvalidSkillTmpl':       { key: 'archive.errorInvalidSkillTmpl',       zh: '', en: 'Error: invalid skill slug "{skill}" (expected lowercase letters/digits/hyphens, e.g. openfeel-archive).' },
+  // archive delete (v1.6.7 / REQ-078: version shard deletion)
+  'delete.okTmpl':               { key: 'archive.delete.okTmpl',               zh: '', en: '✓ Deleted archived version {version}: shard removed, index cleaned (flow.json written; previous revision kept as .bak)' },
+  'delete.dryRunTmpl':           { key: 'archive.delete.dryRunTmpl',           zh: '', en: '[dry-run] Would delete archived version {version} (stages {stages} / reviews {reviews} / log {log}); nothing written' },
+  'delete.notFoundTmpl':         { key: 'archive.delete.notFoundTmpl',         zh: '', en: 'Error: archived version {version} does not exist or is unreadable ({path}); deletion refused (zero writes)' },
+  'delete.stageActiveTmpl':      { key: 'archive.delete.stageActiveTmpl',      zh: '', en: 'Error: version {version} still has stages in the active flow.json; deletion refused (zero writes)' },
+  'delete.stageUnfinishedTmpl':  { key: 'archive.delete.stageUnfinishedTmpl',  zh: '', en: 'Error: archived version {version} still contains stages whose phase is not done; deletion refused (zero writes)' },
+  'delete.blockingReviewTmpl':   { key: 'archive.delete.blockingReviewTmpl',   zh: '', en: 'Error: archived version {version} still contains blocking open reviews; deletion refused (zero writes)' },
+  'delete.requirementsTmpl':     { key: 'archive.delete.requirementsTmpl',     zh: '', en: 'Error: archived version {version} holds {n} archived requirement(s) that would be lost; pass --force to delete anyway (zero writes)' },
+  'delete.confirmRequiredTmpl':  { key: 'archive.delete.confirmRequiredTmpl',  zh: '', en: 'Error: deletion is irreversible; repeat the version with --confirm {version} (zero writes)' },
+  'delete.confirmMismatchTmpl':  { key: 'archive.delete.confirmMismatchTmpl',  zh: '', en: 'Error: --confirm does not match the target version ({confirm} ≠ {version}); deletion refused (zero writes)' },
+  'delete.shardDeleteFailedTmpl': { key: 'archive.delete.shardDeleteFailedTmpl', zh: '', en: 'Error: flow.json index was cleaned, but deleting shard {version} failed ({msg}); re-run the same command to finish (idempotent).' },
 };
 
 /* ==================== roadmap ==================== */
@@ -1012,6 +1023,12 @@ export const help: I18nDomain = {
   'archive.json':          { key: 'help.archive.json',          zh: '', en: 'Output { schemaVersion, stage, archivePath, opsCount, reviewsCount, knowledgeExtracts, generated } as JSON' },
   'archive.force':         { key: 'help.archive.force',         zh: '', en: 'Explicitly overwrite an existing archive file (refused by default with zero writes; also overwrites existing release notes and skill)' },
   'archive.skill':         { key: 'help.archive.skill',         zh: '', en: 'Generate a dev skill per detected harness (slug: lowercase letters/digits/hyphens, e.g. openfeel-archive)' },
+  'archive.delete':        { key: 'help.archive.delete',        zh: '', en: 'Delete an archived version shard and clean the index (cleanup for mis-archived versions; irreversible, requires --confirm restating the version)' },
+  'archive.delete.argversion': { key: 'help.archive.delete.argversion', zh: '', en: 'Version (e.g. v1.1.7; leading v may be omitted)' },
+  'archive.delete.dryRun': { key: 'help.archive.delete.dryRun', zh: '', en: 'Preview only (the four refusals still apply; zero writes, --confirm not required)' },
+  'archive.delete.force':  { key: 'help.archive.delete.force',  zh: '', en: 'Allow deleting a shard that still holds archived requirements (refused by default with the count; requirement data is deleted with the shard)' },
+  'archive.delete.confirm': { key: 'help.archive.delete.confirm', zh: '', en: 'Destructive confirmation: must restate the target version verbatim (e.g. --confirm v1.1.7), not a boolean switch' },
+  'archive.delete.json':   { key: 'help.archive.delete.json',   zh: '', en: 'Output { schemaVersion, version, removed, path } as JSON (on refusal the trailing key reason is appended)' },
 
   'roadmap':               { key: 'help.roadmap',               zh: '', en: 'Roadmap management' },
   'roadmap.create':        { key: 'help.roadmap.create',        zh: '', en: 'Create roadmap (version number like 1.0, 2.0)' },

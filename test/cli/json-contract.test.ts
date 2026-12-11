@@ -952,6 +952,49 @@ describe('33 出口 JSON 契约冻结（stage-95 op-001 / stage-96 / stage-97）
     process.exitCode = 0;
   });
 
+  it('#54 archive delete：成功 4 键固定序；拒绝末位追加 reason + exit 1', async () => {
+    // 夹具：干净分片（单 done 阶段 / 无审查 / 无需求）+ 索引登记
+    const mgr = new FlowManager(tmpDir);
+    const data = mgr.getData()!;
+    data.meta.archived_versions = ['v2.0.0'];
+    mgr.setData(data);
+    mgr.save();
+    const shardPath = join(tmpDir, '.openfeel', 'flow-archive', 'v2.0.0.json');
+    mkdirSync(join(tmpDir, '.openfeel', 'flow-archive'), { recursive: true });
+    writeFileSync(shardPath, JSON.stringify({
+      schemaVersion: 1,
+      version: 'v2.0.0',
+      archived_at: '2026-12-01T00:00:00.000Z',
+      stages: { 'v2.0.0-stage-01': { name: 'x', phase: 'done', status: 'done', deps: [], ops: {} } },
+      reviews: [],
+      log: [],
+      counts: { stages: 1, reviews: 0, log: 0 },
+    }, null, 2) + '\n', 'utf-8');
+
+    // 成功：4 键固定序
+    const ok = await doc(['archive', 'delete', 'v2.0.0', '--confirm', 'v2.0.0', '--json']);
+    expect(Object.keys(ok)).toEqual(['schemaVersion', 'version', 'removed', 'path']);
+    expect(ok.version).toBe('v2.0.0');
+    expect(ok.removed).toBe(true);
+    expect(ok.path).toBe(shardPath);
+    expect(process.exitCode).toBe(0);
+    expect(existsSync(shardPath)).toBe(false);
+    // 索引清理 + 审计日志
+    const after = JSON.parse(readFileSync(join(tmpDir, '.openfeel', 'flow.json'), 'utf-8')) as FlowData;
+    expect(after.meta.archived_versions).toEqual([]);
+    expect(after.log[after.log.length - 1].action).toBe('archive_delete');
+
+    // 拒绝：末位条件键 reason + exit 1
+    const missing = await doc(['archive', 'delete', 'v2.0.9', '--confirm', 'v2.0.9', '--json']);
+    expect(Object.keys(missing)).toEqual(['schemaVersion', 'version', 'removed', 'path', 'reason']);
+    expect(missing.schemaVersion).toBe(1);
+    expect(missing.version).toBe('v2.0.9');
+    expect(missing.removed).toBe(false);
+    expect(missing.reason).toBe('ARCHIVE_NOT_FOUND');
+    expect(process.exitCode).toBe(1);
+    process.exitCode = 0;
+  });
+
   it('#29 view list：3 键 + reviews 10 键（blocking 缺省 true / false）', async () => {
     seedReviews([
       {

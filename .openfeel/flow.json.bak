@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-11T15:29:38.792Z",
-    "revision": 2767,
+    "updated": "2026-12-11T16:43:05.259Z",
+    "revision": 2778,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -58,39 +58,37 @@
       "v1.6.3",
       "v1.6.2",
       "v1.6.4",
-      "v1.6.5"
+      "v1.6.5",
+      "v1.6.6"
     ],
-    "last_req_seq": 77
+    "last_req_seq": 78
   },
   "pipeline": {
-    "phase": "done",
+    "phase": "active",
     "current": {
-      "stage": "v1.6.6-stage-139",
+      "stage": "v1.6.7-stage-140",
       "op": ""
     },
     "retry": 0
   },
   "stages": {
-    "v1.6.6-stage-139": {
-      "name": "v1.6.6-stage-139",
-      "phase": "done",
-      "status": "done",
+    "v1.6.7-stage-140": {
+      "name": "v1.6.7-stage-140",
+      "phase": "exec_running",
+      "status": "coding",
       "deps": [],
       "ops": {},
       "workflow_mode": "full",
+      "requirements": [
+        {
+          "id": "REQ-078",
+          "order": 0
+        }
+      ],
       "stats": {
-        "start_time": "2026-12-11T14:28:29.995Z",
-        "end_time": "2026-12-11T15:29:38.765Z",
-        "duration_ms": 3668770
-      },
-      "verification": {
-        "result": "pass",
-        "kind": "test",
-        "by": "Liuary",
-        "at": "2026-12-11T15:29:35.096Z",
-        "note": "v1.6.6 流程税批次收口：模式裁决反转（fast 首次真实生效）、收口幂等与可重放证据、计划门收窄、守卫降噪与影响面回归。全量 2806 绿，版本已 bump 并写 CHANGELOG/VERSIONS/release notes。",
-        "evidence": "npx vitest run --maxWorkers=4 → 0（114 files / 2806 tests）；node bin/openfeel.js lint i18n → 0（1366 键）；版本四处一致 1.6.6（root / dsh / lock 顶层 / lock packages[\"\"]）+ CHANGELOG 顶部段 `## [1.6.6] - 2026-12-11`；提交 ec39f061（发布 1.6.6，6 文件）；本阶段承载 B1–B4：1d01f8b3 / 087566b6 / c2a48732 / c952728b / 0fd4dbae / 5718212d / e27387f8 / 8dd74adb",
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+        "start_time": "2026-12-11T16:11:47.894Z",
+        "end_time": "",
+        "duration_ms": 0
       }
     }
   },
@@ -2033,122 +2031,6 @@
       }
     },
     {
-      "time": "2026-12-11T14:26:07.478Z",
-      "agent": "cli",
-      "action": "register_stage",
-      "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "deps": []
-      }
-    },
-    {
-      "time": "2026-12-11T14:28:29.991Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "from": "plan_pending",
-        "to": "plan_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
-    },
-    {
-      "time": "2026-12-11T14:28:30.008Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "from": "plan_passed",
-        "to": "scheme_pending",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-11T14:28:30.041Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "from": "scheme_pending",
-        "to": "scheme_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-11T14:28:30.065Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "from": "scheme_passed",
-        "to": "exec_running",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-11T15:29:16.690Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "from": "exec_running",
-        "to": "review_pending",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-11T15:29:16.710Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "from": "review_pending",
-        "to": "review_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-11T15:29:27.081Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "from": "review_passed",
-        "to": "test_pending",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-11T15:29:27.102Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "from": "test_pending",
-        "to": "test_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-11T15:29:27.119Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "from": "test_passed",
-        "to": "archiving",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
       "time": "2026-12-11T15:29:35.097Z",
       "agent": "cli",
       "action": "stage_verification",
@@ -2160,15 +2042,194 @@
       }
     },
     {
-      "time": "2026-12-11T15:29:38.760Z",
+      "time": "2026-12-11T15:29:52.629Z",
+      "agent": "cli",
+      "action": "archive_flow_version",
+      "detail": {
+        "version": "v1.6.6",
+        "stages": 1,
+        "reviews": 0,
+        "log": 11,
+        "requirements": 3
+      }
+    },
+    {
+      "time": "2026-12-11T16:03:07.279Z",
+      "agent": "cli",
+      "action": "register_stage",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "deps": []
+      }
+    },
+    {
+      "time": "2026-12-11T16:03:14.522Z",
+      "agent": "cli",
+      "action": "requirement_add",
+      "detail": {
+        "id": "REQ-078",
+        "title": "archives：新增 archive delete（分片删除 + meta 清理）CLI 与 feel_archive action=delete"
+      }
+    },
+    {
+      "time": "2026-12-11T16:03:14.522Z",
+      "agent": "cli",
+      "action": "requirement_link",
+      "detail": {
+        "stage": "v1.6.7-stage-140",
+        "requirementId": "REQ-078",
+        "action": "link"
+      }
+    },
+    {
+      "time": "2026-12-11T16:11:42.429Z",
+      "agent": "cli",
+      "action": "requirement_claim",
+      "detail": {
+        "id": "REQ-078",
+        "owner": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-11T16:11:47.889Z",
       "agent": "cli",
       "action": "advance_stage_phase",
       "detail": {
-        "stageName": "v1.6.6-stage-139",
-        "from": "archiving",
-        "to": "done",
+        "stageName": "v1.6.7-stage-140",
+        "from": "plan_pending",
+        "to": "plan_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "time": "2026-12-11T16:11:47.908Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "plan_passed",
+        "to": "scheme_pending",
         "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
         "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-11T16:11:47.926Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "scheme_pending",
+        "to": "scheme_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-11T16:11:47.947Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "scheme_passed",
+        "to": "exec_running",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-11T16:42:59.011Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-078",
+        "result": "pass",
+        "by": "reviewer-archive-del",
+        "independent": true
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:01.157Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-078",
+        "result": "pass",
+        "kind": "test",
+        "by": "reviewer-archive-del"
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.257Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-078",
+        "from": "draft",
+        "to": "scheduled"
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.258Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-078",
+        "from": "scheduled",
+        "to": "in_progress"
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.258Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-078",
+        "result": "pass",
+        "by": "Liuary",
+        "independent": false
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.258Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-078",
+        "result": "pass",
+        "kind": "manual",
+        "by": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.258Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-078",
+        "from": "in_progress",
+        "to": "review_pending"
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.259Z",
+      "agent": "cli",
+      "action": "requirement_plan_unstamped",
+      "detail": {
+        "id": "REQ-078",
+        "from": "review_pending",
+        "to": "done",
+        "plan_unstamped": true
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.259Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-078",
+        "from": "review_pending",
+        "to": "done"
       }
     }
   ],
@@ -2393,77 +2454,21 @@
       "claimed_at": "2026-10-31T10:24:48.059Z"
     },
     {
-      "id": "REQ-075",
-      "title": "B1 模式裁决反转：req.workflow_mode &gt; status.md &gt; config + stage status 字段修正",
+      "id": "REQ-078",
+      "title": "archives：新增 archive delete（分片删除 + meta 清理）CLI 与 feel_archive action=delete",
       "status": "done",
-      "created_at": "2026-12-10T15:25:25.543Z",
-      "updated_at": "2026-12-11T14:22:58.654Z",
-      "target_version": "v1.6.6",
-      "priority": "P0",
-      "body_path": ".openfeel/requirements/REQ-075.md",
-      "owner": "Liuary",
-      "claimed_at": "2026-12-10T15:28:02.977Z",
-      "review": {
-        "result": "pass",
-        "by": "Liuary",
-        "at": "2026-12-10T16:00:52.193Z",
-        "note": "B1 完成：模式裁决反转为 req > status.md > config > builtin（fast 首次真实生效）+ req add 播种 + stage status 键映射修正；提交 1d01f8b3 / 087566b6，全量 2738 绿。",
-        "independent": false,
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      },
-      "verification": {
-        "result": "pass",
-        "kind": "manual",
-        "by": "Liuary",
-        "at": "2026-12-10T16:00:52.193Z",
-        "note": "B1 完成：模式裁决反转为 req > status.md > config > builtin（fast 首次真实生效）+ req add 播种 + stage status 键映射修正；提交 1d01f8b3 / 087566b6，全量 2738 绿。",
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
-    },
-    {
-      "id": "REQ-076",
-      "title": "B2 收口幂等 + 可重放验证证据 + STAGE_PLAN 门收窄",
-      "status": "done",
-      "created_at": "2026-12-10T15:25:32.905Z",
-      "updated_at": "2026-12-11T14:23:01.049Z",
-      "target_version": "v1.6.6",
-      "priority": "P0",
-      "body_path": ".openfeel/requirements/REQ-076.md",
-      "owner": "Liuary",
-      "claimed_at": "2026-12-10T16:00:58.475Z",
-      "review": {
-        "result": "pass",
-        "by": "Liuary",
-        "at": "2026-12-10T16:38:49.215Z",
-        "note": "B2 完成：收口幂等 + 可重放证据 + 计划门收窄 + advance --dry-run；提交 c2a48732 / c952728b，全量 2758 绿。",
-        "independent": false,
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      },
-      "verification": {
-        "result": "pass",
-        "kind": "manual",
-        "by": "Liuary",
-        "at": "2026-12-10T16:38:49.215Z",
-        "note": "B2 完成：收口幂等 + 可重放证据 + 计划门收窄 + advance --dry-run；提交 c2a48732 / c952728b，全量 2758 绿。",
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
-    },
-    {
-      "id": "REQ-077",
-      "title": "B3 守卫降噪 + 影响面回归选择 + 派发回报契约",
-      "status": "done",
-      "created_at": "2026-12-10T15:25:35.892Z",
-      "updated_at": "2026-12-11T14:23:03.115Z",
-      "target_version": "v1.6.6",
+      "created_at": "2026-12-11T16:03:14.521Z",
+      "updated_at": "2026-12-11T16:43:05.259Z",
+      "target_version": "v1.6.7",
       "priority": "P1",
-      "body_path": ".openfeel/requirements/REQ-077.md",
+      "body_path": ".openfeel/requirements/REQ-078.md",
       "owner": "Liuary",
-      "claimed_at": "2026-12-10T16:38:41.743Z",
+      "claimed_at": "2026-12-11T16:11:42.428Z",
       "review": {
         "result": "pass",
         "by": "Liuary",
-        "at": "2026-12-10T17:12:39.562Z",
-        "note": "B3 完成：守卫 undecidable 降噪（含解释器脚本审计盲区修复）+ 回报首行判定 + 工具计数开关 + test plan --json。提交 0fd4dbae / 5718212d / e27387f8，全量 2800 绿，warn 占比 51.7%→14.14%。",
+        "at": "2026-12-11T16:43:05.258Z",
+        "note": "REQ-078 完成：archive delete 正式入口（CLI #54 + feel_archive action=delete），4 类拒绝 + 软门 + dry-run，副本实测真删 v1.7.0 收敛。提交 f8f792aa，全量 2835 绿。",
         "independent": false,
         "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
       },
@@ -2471,8 +2476,8 @@
         "result": "pass",
         "kind": "manual",
         "by": "Liuary",
-        "at": "2026-12-10T17:12:39.563Z",
-        "note": "B3 完成：守卫 undecidable 降噪（含解释器脚本审计盲区修复）+ 回报首行判定 + 工具计数开关 + test plan --json。提交 0fd4dbae / 5718212d / e27387f8，全量 2800 绿，warn 占比 51.7%→14.14%。",
+        "at": "2026-12-11T16:43:05.258Z",
+        "note": "REQ-078 完成：archive delete 正式入口（CLI #54 + feel_archive action=delete），4 类拒绝 + 软门 + dry-run，副本实测真删 v1.7.0 收敛。提交 f8f792aa，全量 2835 绿。",
         "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
       }
     }

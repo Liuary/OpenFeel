@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-11T15:29:52.629Z",
-    "revision": 2768,
+    "updated": "2026-12-11T17:17:03.860Z",
+    "revision": 2779,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -54,104 +54,45 @@
       "v1.5.25",
       "v1.6.0",
       "v1.6.1",
-      "v1.7.0",
       "v1.6.3",
       "v1.6.2",
       "v1.6.4",
       "v1.6.5",
       "v1.6.6"
     ],
-    "last_req_seq": 77
+    "last_req_seq": 78
   },
   "pipeline": {
     "phase": "active",
     "current": {
-      "stage": "",
+      "stage": "v1.6.7-stage-140",
       "op": ""
     },
     "retry": 0
   },
-  "stages": {},
+  "stages": {
+    "v1.6.7-stage-140": {
+      "name": "v1.6.7-stage-140",
+      "phase": "exec_running",
+      "status": "coding",
+      "deps": [],
+      "ops": {},
+      "workflow_mode": "full",
+      "requirements": [
+        {
+          "id": "REQ-078",
+          "order": 0
+        }
+      ],
+      "stats": {
+        "start_time": "2026-12-11T16:11:47.894Z",
+        "end_time": "",
+        "duration_ms": 0
+      }
+    }
+  },
   "reviews": [],
   "log": [
-    {
-      "time": "2026-11-24T14:47:48.825Z",
-      "agent": "cli",
-      "action": "requirement_add",
-      "detail": {
-        "id": "REQ-066",
-        "title": "DSH 派发闭环（finish）+ 遵守率指标"
-      }
-    },
-    {
-      "time": "2026-11-24T14:47:51.181Z",
-      "agent": "cli",
-      "action": "requirement_add",
-      "detail": {
-        "id": "REQ-067",
-        "title": "guard wrapper 加固：脚本内容静态分类"
-      }
-    },
-    {
-      "time": "2026-11-24T14:47:58.788Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.7.0-stage-133",
-        "requirementId": "REQ-061",
-        "action": "link"
-      }
-    },
-    {
-      "time": "2026-11-24T14:48:01.068Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.7.0-stage-133",
-        "requirementId": "REQ-062",
-        "action": "link"
-      }
-    },
-    {
-      "time": "2026-11-24T14:48:03.012Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.7.0-stage-133",
-        "requirementId": "REQ-063",
-        "action": "link"
-      }
-    },
-    {
-      "time": "2026-11-24T14:48:05.640Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.7.0-stage-133",
-        "requirementId": "REQ-064",
-        "action": "link"
-      }
-    },
-    {
-      "time": "2026-11-24T14:48:11.631Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.7.0-stage-133",
-        "requirementId": "REQ-065",
-        "action": "link"
-      }
-    },
-    {
-      "time": "2026-11-24T14:48:13.831Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.7.0-stage-133",
-        "requirementId": "REQ-066",
-        "action": "link"
-      }
-    },
     {
       "time": "2026-11-24T14:48:15.971Z",
       "agent": "cli",
@@ -2032,6 +1973,194 @@
         "log": 11,
         "requirements": 3
       }
+    },
+    {
+      "time": "2026-12-11T16:03:07.279Z",
+      "agent": "cli",
+      "action": "register_stage",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "deps": []
+      }
+    },
+    {
+      "time": "2026-12-11T16:03:14.522Z",
+      "agent": "cli",
+      "action": "requirement_add",
+      "detail": {
+        "id": "REQ-078",
+        "title": "archives：新增 archive delete（分片删除 + meta 清理）CLI 与 feel_archive action=delete"
+      }
+    },
+    {
+      "time": "2026-12-11T16:03:14.522Z",
+      "agent": "cli",
+      "action": "requirement_link",
+      "detail": {
+        "stage": "v1.6.7-stage-140",
+        "requirementId": "REQ-078",
+        "action": "link"
+      }
+    },
+    {
+      "time": "2026-12-11T16:11:42.429Z",
+      "agent": "cli",
+      "action": "requirement_claim",
+      "detail": {
+        "id": "REQ-078",
+        "owner": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-11T16:11:47.889Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "plan_pending",
+        "to": "plan_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "time": "2026-12-11T16:11:47.908Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "plan_passed",
+        "to": "scheme_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-11T16:11:47.926Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "scheme_pending",
+        "to": "scheme_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-11T16:11:47.947Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "scheme_passed",
+        "to": "exec_running",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-11T16:42:59.011Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-078",
+        "result": "pass",
+        "by": "reviewer-archive-del",
+        "independent": true
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:01.157Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-078",
+        "result": "pass",
+        "kind": "test",
+        "by": "reviewer-archive-del"
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.257Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-078",
+        "from": "draft",
+        "to": "scheduled"
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.258Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-078",
+        "from": "scheduled",
+        "to": "in_progress"
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.258Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-078",
+        "result": "pass",
+        "by": "Liuary",
+        "independent": false
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.258Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-078",
+        "result": "pass",
+        "kind": "manual",
+        "by": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.258Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-078",
+        "from": "in_progress",
+        "to": "review_pending"
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.259Z",
+      "agent": "cli",
+      "action": "requirement_plan_unstamped",
+      "detail": {
+        "id": "REQ-078",
+        "from": "review_pending",
+        "to": "done",
+        "plan_unstamped": true
+      }
+    },
+    {
+      "time": "2026-12-11T16:43:05.259Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-078",
+        "from": "review_pending",
+        "to": "done"
+      }
+    },
+    {
+      "time": "2026-12-11T17:17:03.859Z",
+      "agent": "cli",
+      "action": "archive_delete",
+      "detail": {
+        "version": "v1.7.0",
+        "requirements": 0
+      }
     }
   ],
   "requirements": [
@@ -2253,6 +2382,34 @@
       "body_path": ".openfeel/requirements/REQ-017.md",
       "owner": "Liuary",
       "claimed_at": "2026-10-31T10:24:48.059Z"
+    },
+    {
+      "id": "REQ-078",
+      "title": "archives：新增 archive delete（分片删除 + meta 清理）CLI 与 feel_archive action=delete",
+      "status": "done",
+      "created_at": "2026-12-11T16:03:14.521Z",
+      "updated_at": "2026-12-11T16:43:05.259Z",
+      "target_version": "v1.6.7",
+      "priority": "P1",
+      "body_path": ".openfeel/requirements/REQ-078.md",
+      "owner": "Liuary",
+      "claimed_at": "2026-12-11T16:11:42.428Z",
+      "review": {
+        "result": "pass",
+        "by": "Liuary",
+        "at": "2026-12-11T16:43:05.258Z",
+        "note": "REQ-078 完成：archive delete 正式入口（CLI #54 + feel_archive action=delete），4 类拒绝 + 软门 + dry-run，副本实测真删 v1.7.0 收敛。提交 f8f792aa，全量 2835 绿。",
+        "independent": false,
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "manual",
+        "by": "Liuary",
+        "at": "2026-12-11T16:43:05.258Z",
+        "note": "REQ-078 完成：archive delete 正式入口（CLI #54 + feel_archive action=delete），4 类拒绝 + 软门 + dry-run，副本实测真删 v1.7.0 收敛。提交 f8f792aa，全量 2835 绿。",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
     }
   ]
 }

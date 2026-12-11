@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-11T15:29:35.097Z",
-    "revision": 2766,
+    "updated": "2026-12-11T15:29:38.792Z",
+    "revision": 2767,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -63,7 +63,7 @@
     "last_req_seq": 77
   },
   "pipeline": {
-    "phase": "active",
+    "phase": "done",
     "current": {
       "stage": "v1.6.6-stage-139",
       "op": ""
@@ -73,15 +73,15 @@
   "stages": {
     "v1.6.6-stage-139": {
       "name": "v1.6.6-stage-139",
-      "phase": "archiving",
-      "status": "archiving",
+      "phase": "done",
+      "status": "done",
       "deps": [],
       "ops": {},
       "workflow_mode": "full",
       "stats": {
         "start_time": "2026-12-11T14:28:29.995Z",
-        "end_time": "",
-        "duration_ms": 0
+        "end_time": "2026-12-11T15:29:38.765Z",
+        "duration_ms": 3668770
       },
       "verification": {
         "result": "pass",
@@ -96,15 +96,6 @@
   },
   "reviews": [],
   "log": [
-    {
-      "time": "2026-11-24T14:47:40.242Z",
-      "agent": "cli",
-      "action": "requirement_add",
-      "detail": {
-        "id": "REQ-065",
-        "title": "测试夹具工厂 + dashboard 流程债面板"
-      }
-    },
     {
       "time": "2026-11-24T14:47:48.825Z",
       "agent": "cli",
@@ -2166,6 +2157,18 @@
         "result": "pass",
         "kind": "test",
         "by": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-11T15:29:38.760Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.6-stage-139",
+        "from": "archiving",
+        "to": "done",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
       }
     }
   ],

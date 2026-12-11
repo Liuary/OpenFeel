@@ -3,8 +3,8 @@
 - **权威范围**：`--json` 成功输出（52 个成功出口）与 `--json` 失败输出（错误 envelope / legacy 双形态）。
 - **实现锚点**：`src/commands/shared/json-output.ts`（契约助手）、`src/commands/shared/errors.ts` 与 `src/cli/index.ts`（错误层，stage-95 op-002）。
 - **维护纪律**：本文件为单一权威；源码实测变更须同批更新本文件与可执行冻结测试 `test/cli/json-contract.test.ts`。§6 登记的是有意增量清单，未登记即视为破坏。
-- **v1.8.0 / REQ-077 追加**：新增出口 **#53 `test plan`**（影响面回归选择；5 键固定序 `schemaVersion,changedFiles,commands,fallbackFull,source`；只读、**恒 exit 0**；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']`；空 diff → `commands:[]`；**不做 diff 哈希缓存**）。计数升为 **53 成功出口 / 54 注册 `--json` 选项**；工具数仍 15（`feel_*` 不新增工具）。既有 52 个出口字段键集/键序/类型**零改动**。详见 §5 #53 与 §17.6。
-- **v1.8.0 / REQ-076 追加**：#49 `req complete` 追加**条件键 `changed`**（末位第 6 键，仅「已 `done` + 载荷全字段相同」的幂等重放出现且恒 `false`；同载荷 exit 0、不同载荷 → `REQ_ALREADY_DONE` + exit 1 + **零写盘**）；§3 错误码表 +2 行（`VERIFY_COMMAND_FAILED` / `REQ_ALREADY_DONE`，计 **22 行**）；`req verify` / `req complete` 新增 **`--command <cmd>`**（真跑，按退出码判定；记录 `verification.command/exitCode/digest` 三字段，非 0 → 拒绝记录且零写盘）。其中 **`digest` = 输出末 8KB 的 sha256，仅用于同一证据的快速比对，不是全量防篡改指纹**（前段输出不参与摘要，命令与退出码为独立字段）。既有 52 个出口的键集/键序/类型**零改动**（只增条件键与错误码，无删除/重排）。
+- **v1.6.6 / REQ-077 追加**：新增出口 **#53 `test plan`**（影响面回归选择；5 键固定序 `schemaVersion,changedFiles,commands,fallbackFull,source`；只读、**恒 exit 0**；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']`；空 diff → `commands:[]`；**不做 diff 哈希缓存**）。计数升为 **53 成功出口 / 54 注册 `--json` 选项**；工具数仍 15（`feel_*` 不新增工具）。既有 52 个出口字段键集/键序/类型**零改动**。详见 §5 #53 与 §17.6。
+- **v1.6.6 / REQ-076 追加**：#49 `req complete` 追加**条件键 `changed`**（末位第 6 键，仅「已 `done` + 载荷全字段相同」的幂等重放出现且恒 `false`；同载荷 exit 0、不同载荷 → `REQ_ALREADY_DONE` + exit 1 + **零写盘**）；§3 错误码表 +2 行（`VERIFY_COMMAND_FAILED` / `REQ_ALREADY_DONE`，计 **22 行**）；`req verify` / `req complete` 新增 **`--command <cmd>`**（真跑，按退出码判定；记录 `verification.command/exitCode/digest` 三字段，非 0 → 拒绝记录且零写盘）。其中 **`digest` = 输出末 8KB 的 sha256，仅用于同一证据的快速比对，不是全量防篡改指纹**（前段输出不参与摘要，命令与退出码为独立字段）。既有 52 个出口的键集/键序/类型**零改动**（只增条件键与错误码，无删除/重排）。
 - **v1.6.1 / REQ-063 追加**：新增出口 **#47 `req claim`** / **#48 `req advance`** / **#49 `req complete`**（需求写命令 `--json` 首次落地，A63.3）；计数升为 **49 成功出口 / 50 注册 `--json` 选项**；错误码表扩到 **20 行**（新增 `REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED`，消除「gate 码只能靠 human 文案取证」的妥协；**无 `REQ_REVIEW_GATE`**）。`req` 三命令失败形态见 §4.4。`req board` / `dashboard` 的 `groups` 键序随 `REQ_STATUSES` 新增 `review_pending` 一档（旧 7 键**一个不删**，插在 `in_progress` 与 `done` 之间）。
 - **v1.6.1 / REQ-064 追加**：新增出口 **#50 `req plan`**（需求级计划生成；新建路径 6 键固定序 `schemaVersion,id,path,created,overwritten,lines`，`--force` 覆盖已存在计划时末位追加条件键 `replaced:true`（7 键）；已存在 → legacy `plan_exists`）；`req body`（#45）新增 **`--from <md>`** 形态变体（按 `##` 一次导入多节，`--json` 为 `{schemaVersion,id,sections:{name,created,lines}[]}`，元信息小节跳过并在 stderr 报告）；`lint fill`（#46）新增 **`--fix-plan`** 条件键 `created[]` / `skipped[]`（仅该开关出现，既有 7 键键序零改动，仍 advisory exit 0）；`--text` 多行保真（CRLF / `###` / 列表行原样落盘）。计数升为 **50 成功出口 / 51 注册 `--json` 选项**；详见 §5 #50 与 §17。
 - **v1.6.1 / REQ-066 追加**：新增出口 **#51 `lint adherence`**（遵守率四指标；7 键固定序 `schemaVersion,target,ok,main_write_ratio,subagent_per_req,sync_gap,violation_rate`，每项 `{value,definition}`；样本不足 → `value:null`，**只读观测、恒 exit 0**）。该出口是 DSH `feel_verify action=adherence` 的**唯一数据源**（不新增顶层命令 / 不新增 DSH 工具）。计数升为 **51 成功出口 / 52 注册 `--json` 选项**；详见 §5 #51 与 §17.5。
@@ -64,8 +64,8 @@
 | `REQ_PLAN_DEVIATION` | refusal | 1（v1.6.1 / REQ-063：已盖章计划被执行改动且 `## 偏差与回写` 未写实；`--force` 留痕 `plan.deviations += 1`） |
 | `REQ_REVIEW_REQUIRED` | refusal | 1（v1.6.1 / REQ-063 A63.2：`review_pending → done` 缺通过的审查记录） |
 | `REQ_VERIFY_REQUIRED` | refusal | 1（v1.6.1 / REQ-063 A63.2：`review_pending → done` 缺通过的验证记录） |
-| `VERIFY_COMMAND_FAILED` | refusal | 1（v1.8.0 / REQ-076 B2：`req verify/complete --command` 真跑后非 0 退出 → 拒绝记录 pass 且**零写盘**；`detail` 带 `command`/`exitCode`/`digest`） |
-| `REQ_ALREADY_DONE` | refusal | 1（v1.8.0 / REQ-076 B2：已 `done` 需求的收口重放载荷与已记录不一致 → 拒绝且**零写盘**；同载荷重放走 `changed:false` + exit 0） |
+| `VERIFY_COMMAND_FAILED` | refusal | 1（v1.6.6 / REQ-076 B2：`req verify/complete --command` 真跑后非 0 退出 → 拒绝记录 pass 且**零写盘**；`detail` 带 `command`/`exitCode`/`digest`） |
+| `REQ_ALREADY_DONE` | refusal | 1（v1.6.6 / REQ-076 B2：已 `done` 需求的收口重放载荷与已记录不一致 → 拒绝且**零写盘**；同载荷重放走 `changed:false` + exit 0） |
 
 - `code` 为语言无关常量（zh/en 一致）；`message` 可本地化。
 - 映射表与 `src/core/errors.ts` 同源；可执行断言由 `test/cli/error-envelope.test.ts`（op-002）承担。
@@ -139,7 +139,7 @@ typeof doc.error === 'string'  → legacy
 
 ## §5 53 出口冻结表
 
-> 计数口径：**53 个成功 JSON 出口**（#1~#53；v1.8.0 / REQ-077 新增 #53 `test plan`，v1.6.5 / REQ-073 新增 #52 `config unset`，v1.6.1 / REQ-063 新增 #47~#49、REQ-064 新增 #50、REQ-066 新增 #51）。`flow advance --json` 为错误封装开关，不计入（见 §7）。v1.6.0 / stage-132 新增 #46 `lint fill`、#45 `req body`，并补登既有 #44 `dev clean`（v1.5.23 / REQ-041 实现但此前漏登记）；v1.5.10 / stage-125 新增 #43 `dashboard`（v1.5.8 / REQ-030 新增 #42 `req release-check`）。
+> 计数口径：**53 个成功 JSON 出口**（#1~#53；v1.6.6 / REQ-077 新增 #53 `test plan`，v1.6.5 / REQ-073 新增 #52 `config unset`，v1.6.1 / REQ-063 新增 #47~#49、REQ-064 新增 #50、REQ-066 新增 #51）。`flow advance --json` 为错误封装开关，不计入（见 §7）。v1.6.0 / stage-132 新增 #46 `lint fill`、#45 `req body`，并补登既有 #44 `dev clean`（v1.5.23 / REQ-041 实现但此前漏登记）；v1.5.10 / stage-125 新增 #43 `dashboard`（v1.5.8 / REQ-030 新增 #42 `req release-check`）。
 
 | # | 出口 | 顶层键序 | 元素/嵌套键（实测） | 条件键/形态 |
 |:-:|------|----------|--------------------|------------|
@@ -191,11 +191,11 @@ typeof doc.error === 'string'  → legacy
 | 46 | `lint fill` | `schemaVersion,target,ok,checked,empty,missingPlan,stageDocs` | `target:"fill"`；`checked` = 扫描的需求正文文件数；`empty[]{id,emptySections}`；`missingPlan[]{id}`；`stageDocs{overviewEmpty[]{stageId},planEmpty[]{stageId}}` | 恒在（v1.6.0 / stage-132 新增；7 键固定序）。**advisory：退出码恒 0**（存量空壳不得让 lint 恒红），`ok:false` 仅在 JSON 内供 CI 消费 |
 | 47 | `req claim` | `schemaVersion,id,from,to,status` | `id` = REQ-NNN；`from`/`to` 同为**认领前后状态**（claim 只写 `owner`/`claimed_at`，不改状态）；`status` = 当前状态 | 恒在（v1.6.1 / REQ-063 A63.3；5 键固定序）。`gates` 为**条件出现键**（仅 `--force` 实际放行过门时，值为门名闭集）——当前 claim 的 `body_empty` 分支不可达（REV-013），故恒不出现 |
 | 48 | `req advance` | `schemaVersion,id,from,to,status` | `from` = 推进前状态；`to` = `--to` 目标；`status` = 推进后状态（no-op 时等于 `from`） | 恒在（v1.6.1 / REQ-063 A63.3；5 键固定序）。`gates` 为**条件出现键**（末位；取值 `req_review` / `req_body` / `req_plan`）——`in_progress → done` 的跳链只能 `--force`（留痕 `gate_overrides=['req_review']`）；缺审/缺验失败走 §4.4 的 `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED` |
-| 49 | `req complete` | `schemaVersion,id,from,to,status`（同载荷重放时末位追加 `changed`） | `from` = 收口前状态（draft / scheduled / in_progress / review_pending；重放时 = `done`）；`to` 恒 `"done"`；`status` 恒 `"done"`；`changed:false` 为**条件出现键**（仅「已 done + 载荷全字段相同」的幂等重放，末位第 6 键，恒 false） | 恒在（v1.6.1 / REQ-063 A63.3；5 键固定序）。收口链经 `review_pending`（A63.1）；`gates` / `changed` 为条件出现键；任一失败**零写盘**并走 §4.4 形态（载荷不同 → `REQ_ALREADY_DONE`）。**v1.8.0 / REQ-077 B4（键集零改动）**：需求已有 `review.independent=true` 且调用方未显式传 `--independent` / `--self` → review / verification **原样保留**，收口不再把独立复核证据洗成自审；`REQ_ALREADY_DONE` 的比对口径为「最终写入的载荷」，被保留的块不参与比较（否则保留态会被误判成载荷不同 → 假拒绝） |
+| 49 | `req complete` | `schemaVersion,id,from,to,status`（同载荷重放时末位追加 `changed`） | `from` = 收口前状态（draft / scheduled / in_progress / review_pending；重放时 = `done`）；`to` 恒 `"done"`；`status` 恒 `"done"`；`changed:false` 为**条件出现键**（仅「已 done + 载荷全字段相同」的幂等重放，末位第 6 键，恒 false） | 恒在（v1.6.1 / REQ-063 A63.3；5 键固定序）。收口链经 `review_pending`（A63.1）；`gates` / `changed` 为条件出现键；任一失败**零写盘**并走 §4.4 形态（载荷不同 → `REQ_ALREADY_DONE`）。**v1.6.6 / REQ-077 B4（键集零改动）**：需求已有 `review.independent=true` 且调用方未显式传 `--independent` / `--self` → review / verification **原样保留**，收口不再把独立复核证据洗成自审；`REQ_ALREADY_DONE` 的比对口径为「最终写入的载荷」，被保留的块不参与比较（否则保留态会被误判成载荷不同 → 假拒绝） |
 | 50 | `req plan` | `schemaVersion,id,path,created,overwritten,lines`（覆盖时末位追加 `replaced`） | `id` = REQ-NNN；`path` 恒 POSIX 相对路径 `.openfeel/plan/reqs/REQ-NNN.plan.md`；`created` = 写前不存在；`overwritten` = 写前存在且 `--force`；`lines` = 落盘内容行数；`replaced:true` 为**条件出现键**（仅覆盖已存在计划时，末位第 7 键） | 恒在（v1.6.1 / REQ-064 A64.1；新建路径 6 键固定序，`--force` 覆盖路径 7 键）。已存在且未 `--force` → legacy `plan_exists`（**零写盘**、字节不变）；需求不存在 → `not_found`；非法 ID → `invalid-argument`；未初始化 → `no-init`（均 exit 1）。写后自检 `isRequirementPlanFilled` 未过 → **stderr 提示**、exit 不变 |
 | 51 | `lint adherence` | `schemaVersion,target,ok,main_write_ratio,subagent_per_req,sync_gap,violation_rate` | `target:"adherence"`；四个指标各为 `{value,definition}`（`value` 为 number 或 `null`，`definition` 非空且复述分子/分母 + 样本窗口） | 恒在（v1.6.1 / REQ-066 A66.3；7 键固定序）。**只读观测：恒 exit 0**；分母为 0 / 数据缺失 → `value:null`（绝不 NaN）；是 `feel_verify action=adherence` 的唯一数据源（不新增 DSH 工具） |
 | 52 | `config unset` | 成功：`schemaVersion,key,removed,path`；键不存在：同形末位追加 `reason` | `key` 回显用户输入原键；`removed` boolean；`path` = `.openfeel/config.yaml` 绝对路径；`reason` ∈ `not_found` / `config-missing` | 恒在（v1.6.5 / REQ-073 A73.1/A73.2；4 键固定序）。键不存在 → `removed:false` + `reason` + exit 1（不 `process.exit`，防管道截断）；非法键路径 / `--global` → envelope `INVALID_ARGUMENT`（refusal/1，零写盘）；删除后 `ConfigSchema` 复验失败 → `INTERNAL_ERROR`/3（零写盘）；文件不存在 → `removed:false, reason:'config-missing'` + exit 1 |
-| 53 | `test plan` | `schemaVersion,changedFiles,commands,fallbackFull,source` | `changedFiles:string[]`（POSIX 相对路径，`--files` 或 `git diff --name-only` 的结果）；`commands:string[]`（完整可执行命令，按映射声明序去重）；`fallbackFull:boolean`；`source` ∈ `impact.yaml` / `fallback` | 恒在（v1.8.0 / REQ-077 B3b；5 键固定序）。**只读、恒 exit 0**；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']` + `source:'fallback'`；**空 diff → `commands:[]` + `fallbackFull:false`**（无事可跑 ≠ 全量）；不做 diff 哈希缓存 |
+| 53 | `test plan` | `schemaVersion,changedFiles,commands,fallbackFull,source` | `changedFiles:string[]`（POSIX 相对路径，`--files` 或 `git diff --name-only` 的结果）；`commands:string[]`（完整可执行命令，按映射声明序去重）；`fallbackFull:boolean`；`source` ∈ `impact.yaml` / `fallback` | 恒在（v1.6.6 / REQ-077 B3b；5 键固定序）。**只读、恒 exit 0**；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']` + `source:'fallback'`；**空 diff → `commands:[]` + `fallbackFull:false`**（无事可跑 ≠ 全量）；不做 diff 哈希缓存 |
 
 **登记类别**：恒在键 / 条件出现键 / 文档形态变体三类，测试断言须与类别一致。
 
@@ -230,7 +230,7 @@ typeof doc.error === 'string'  → legacy
 
 24. **v1.6.5 / REQ-073：新增出口 #52 `config unset`**——项目配置删除入口（与 `config set` 对称），4 键固定序 `schemaVersion,key,removed,path`；键不存在时 `removed:false` + 末位条件键 `reason`（`not_found` / `config-missing`）并 exit 1（置 `process.exitCode` 后 return，不 `process.exit`）；非法键路径（空段 / 危险键名 / 非 `defaults` 的多段点号键）与 `--global` → envelope `INVALID_ARGUMENT`/refusal/1 且零写盘。`config set` **仍无 `--json`**，unset 的 `--json` 是需求要求的例外（A73.2 需要 `removed` 机读位）。DSH 侧只扩 `feel_verify` 的 action 枚举（`config_unset`），**不新增工具**（仍 15）；既有 51 个出口字段键集/键序/类型**零改动**。详见 §5 #52。
 
-25. **v1.8.0 / REQ-077：新增出口 #53 `test plan`**——影响面回归选择的只读出口，5 键固定序 `schemaVersion,changedFiles,commands,fallbackFull,source`；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']`；空 diff → `commands:[]`；**恒 exit 0**、**不做 diff 哈希缓存**；DSH 侧不新增工具（仍 15）。既有 52 个出口字段键集/键序/类型**零改动**。详见 §5 #53 与 §17.6。
+25. **v1.6.6 / REQ-077：新增出口 #53 `test plan`**——影响面回归选择的只读出口，5 键固定序 `schemaVersion,changedFiles,commands,fallbackFull,source`；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']`；空 diff → `commands:[]`；**恒 exit 0**、**不做 diff 哈希缓存**；DSH 侧不新增工具（仍 15）。既有 52 个出口字段键集/键序/类型**零改动**。详见 §5 #53 与 §17.6。
 
 ## §7 计数口径
 
@@ -238,7 +238,7 @@ typeof doc.error === 'string'  → legacy
   - flow 16 = `status,overview,current,metrics,phases,mode,ops list,archive,archive list,archive show,health,next,recover,checkpoint list,log,retry`。
   - req 11 = `list,show,split,board,next,release-check,body,claim,advance,complete,plan`（v1.6.1 / REQ-063 新增 claim / advance / complete；REQ-064 新增 plan）。
   - lint 5 = `i18n,kb,req,fill,adherence`（v1.6.1 / REQ-066 新增 adherence）。
-  - test 1 = `plan`（v1.8.0 / REQ-077 B3b：影响面回归选择）。
+  - test 1 = `plan`（v1.6.6 / REQ-077 B3b：影响面回归选择）。
   - v1.2.4 新增 7 个：#34 `plan stage list`、#35 `model list`、#36 `model get`、#37 `flow retry`、#38 `lint i18n`、#39 `lint kb`、#40 `roadmap show`；`config get --all`（#27 扩展）与 `archive --force`（#33 选项扩展）不计新增出口。
   - v1.5.6 新增 1 个：#41 `lint req`（lint 分项 2 → 3）。
   - v1.5.8 / REQ-030 新增 1 个：#42 `req release-check`（req 分项 5 → 6）。
@@ -246,7 +246,7 @@ typeof doc.error === 'string'  → legacy
   - v1.6.0 / stage-132 补登 1 个：#44 `dev clean`（v1.5.23 / REQ-041 已实现；dev 分项 0 → 1）；新增 2 个：#45 `req body`（req 分项 6 → 7）、#46 `lint fill`（lint 分项 3 → 4）。
   - v1.6.1 新增 5 个：#47 `req claim` / #48 `req advance` / #49 `req complete`（req 分项 7 → 10）、#50 `req plan`（req 分项 10 → 11）、#51 `lint adherence`（lint 分项 4 → 5）。
   - v1.6.5 新增 1 个：#52 `config unset`（config 分项 2 → 3）。
-  - v1.8.0 / REQ-077 新增 1 个：#53 `test plan`（test 分项 0 → 1）。
+  - v1.6.6 / REQ-077 新增 1 个：#53 `test plan`（test 分项 0 → 1）。
 - `flow advance --json` 为**错误封装开关**：成功输出保持人类文本，不计入成功出口。
 - 注册的 `--json` 选项数为 **54**（53 成功出口 + 1 错误模式开关 `flow advance --json`）；「注册选项数」与「成功出口数」不得混用。`lint i18n` / `lint kb` / `lint req` / `lint fill` / `lint adherence` 为五个独立 Commander 子命令，各计 1。
 - 三处对齐：源码 `option('--json'` 去重计数 54 / 本文件 53+54 / `test/cli/json-contract.test.ts` 用例 #1~#41、#45~#52（**#42 在 `req.test.ts`、#43 在 `dashboard.test.ts`、#44 在 `dev.test.ts`、#53 在 `test/core/test-impact.test.ts`**）；`test/commands/knowledge.test.ts` 计数用例 = 54/53。
@@ -533,7 +533,7 @@ typeof doc.error === 'string'  → legacy
 ### §17.3 门禁码与 `--force`（本版契约边界）
 
 - `STAGE_PLAN_GATE` / `DEV_SYNC_STALE` 已入 §3（v1.6.0 时共 15 行；v1.6.1 扩到 20 行，见下条）；`flow advance --json` 失败时输出对应 envelope，`detail` 携带门禁快照（`gate_overrides` / `gate_missing` 落 `flow.json.log`，不进 JSON 出口）。
-- `REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED` 已随 v1.6.1 / REQ-063 进入 §3（v1.8.0 后共 22 行，见上条）：`req claim/advance/complete --json` 失败走 §4.4 envelope（`error.code` 为稳定码），`--force` 写 waiver / `plan.deviations+1` 并留 `flow.json.log` 审计。
+- `REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED` 已随 v1.6.1 / REQ-063 进入 §3（v1.6.6 后共 22 行，见上条）：`req claim/advance/complete --json` 失败走 §4.4 envelope（`error.code` 为稳定码），`--force` 写 waiver / `plan.deviations+1` 并留 `flow.json.log` 审计。
 
 ### §17.4 #50 `req plan`（v1.6.1 / REQ-064 A64.1）
 
@@ -557,7 +557,7 @@ typeof doc.error === 'string'  → legacy
 - **只读观测**：**恒 exit 0**（用户裁定 ②：低遵守率不是门禁、不产生 deny）；数据源缺失/损坏一律降级为空样本（`value:null`），不抛错。
 - **出口分工**：DSH 侧只经 `feel_verify action=adherence` 暴露（`dsh/lib/tools/index.js` 调 `openfeel lint adherence --json`），**不新增 DSH 工具**（工具数仍 15）、不新增 `openfeel verify` 顶层子命令。
 
-### §17.6 #53 `test plan`（v1.8.0 / REQ-077 B3b）
+### §17.6 #53 `test plan`（v1.6.6 / REQ-077 B3b）
 
 - **命令面**：`test plan [--since <ref>] [--files a,b] [--json]`（`src/commands/test.ts` + `src/core/test-impact.ts`）。**只读、恒 exit 0**：git 不可用 / ref 非法 / 映射缺失 / 空 diff 都是合法结果，兜底信息走字段而非退出码。
 - **顶层键序（恒 5 键）**：`schemaVersion,changedFiles,commands,fallbackFull,source`。

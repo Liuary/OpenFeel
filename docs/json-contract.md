@@ -1,6 +1,6 @@
 # OpenFeel CLI JSON 输出契约（v1.6.1）
 
-- **权威范围**：`--json` 成功输出（52 个成功出口）与 `--json` 失败输出（错误 envelope / legacy 双形态）。
+- **权威范围**：`--json` 成功输出（53 个成功出口）与 `--json` 失败输出（错误 envelope / legacy 双形态）。
 - **实现锚点**：`src/commands/shared/json-output.ts`（契约助手）、`src/commands/shared/errors.ts` 与 `src/cli/index.ts`（错误层，stage-95 op-002）。
 - **维护纪律**：本文件为单一权威；源码实测变更须同批更新本文件与可执行冻结测试 `test/cli/json-contract.test.ts`。§6 登记的是有意增量清单，未登记即视为破坏。
 - **v1.6.6 / REQ-077 追加**：新增出口 **#53 `test plan`**（影响面回归选择；5 键固定序 `schemaVersion,changedFiles,commands,fallbackFull,source`；只读、**恒 exit 0**；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']`；空 diff → `commands:[]`；**不做 diff 哈希缓存**）。计数升为 **53 成功出口 / 54 注册 `--json` 选项**；工具数仍 15（`feel_*` 不新增工具）。既有 52 个出口字段键集/键序/类型**零改动**。详见 §5 #53 与 §17.6。

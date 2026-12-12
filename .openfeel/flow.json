@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-11T17:17:03.860Z",
-    "revision": 2779,
+    "updated": "2026-12-12T07:06:47.449Z",
+    "revision": 2786,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -63,7 +63,7 @@
     "last_req_seq": 78
   },
   "pipeline": {
-    "phase": "active",
+    "phase": "done",
     "current": {
       "stage": "v1.6.7-stage-140",
       "op": ""
@@ -73,8 +73,8 @@
   "stages": {
     "v1.6.7-stage-140": {
       "name": "v1.6.7-stage-140",
-      "phase": "exec_running",
-      "status": "coding",
+      "phase": "done",
+      "status": "done",
       "deps": [],
       "ops": {},
       "workflow_mode": "full",
@@ -86,77 +86,22 @@
       ],
       "stats": {
         "start_time": "2026-12-11T16:11:47.894Z",
-        "end_time": "",
-        "duration_ms": 0
+        "end_time": "2026-12-12T07:06:47.425Z",
+        "duration_ms": 53699531
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "test",
+        "by": "Liuary",
+        "at": "2026-12-12T07:06:42.742Z",
+        "note": "v1.6.7 收口：归档版本正规删除入口（archive delete / 出口 #54 / feel_archive action=delete），并用它删除了误归档的 v1.7.0。全量 2835 绿，版本已 bump。",
+        "evidence": "npx vitest run --maxWorkers=4 → 0（114 files / 2835 tests）；node bin/openfeel.js lint i18n → 0（1384 键）；版本五处一致 1.6.7（root / dsh / lock 顶层 / lock packages[\"\"] / dsh requiresCli>=1.6.7）；CHANGELOG 顶部 `## [1.6.7] - 2026-12-12`；提交 e70172ea；REQ-078 交付 f8f792aa，幽灵版本清理 fd44148c；独立复核 reviewer-archive-del PASS",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
       }
     }
   },
   "reviews": [],
   "log": [
-    {
-      "time": "2026-11-24T14:48:15.971Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.7.0-stage-133",
-        "requirementId": "REQ-067",
-        "action": "link"
-      }
-    },
-    {
-      "time": "2026-11-24T15:08:04.664Z",
-      "agent": "cli",
-      "action": "requirement_claim",
-      "detail": {
-        "id": "REQ-061",
-        "owner": "Liuary"
-      }
-    },
-    {
-      "time": "2026-11-24T15:08:08.313Z",
-      "agent": "cli",
-      "action": "requirement_claim",
-      "detail": {
-        "id": "REQ-062",
-        "owner": "Liuary"
-      }
-    },
-    {
-      "time": "2026-11-24T15:08:16.708Z",
-      "agent": "cli",
-      "action": "requirement_claim",
-      "detail": {
-        "id": "REQ-063",
-        "owner": "Liuary"
-      }
-    },
-    {
-      "time": "2026-11-24T15:08:19.340Z",
-      "agent": "cli",
-      "action": "requirement_claim",
-      "detail": {
-        "id": "REQ-064",
-        "owner": "Liuary"
-      }
-    },
-    {
-      "time": "2026-11-24T15:08:21.358Z",
-      "agent": "cli",
-      "action": "requirement_claim",
-      "detail": {
-        "id": "REQ-065",
-        "owner": "Liuary"
-      }
-    },
-    {
-      "time": "2026-11-24T15:08:25.779Z",
-      "agent": "cli",
-      "action": "requirement_claim",
-      "detail": {
-        "id": "REQ-066",
-        "owner": "Liuary"
-      }
-    },
     {
       "time": "2026-11-24T15:08:28.195Z",
       "agent": "cli",
@@ -2160,6 +2105,89 @@
       "detail": {
         "version": "v1.7.0",
         "requirements": 0
+      }
+    },
+    {
+      "time": "2026-12-12T07:06:26.958Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "exec_running",
+        "to": "review_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T07:06:26.979Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "review_pending",
+        "to": "review_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T07:06:35.607Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "review_passed",
+        "to": "test_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T07:06:35.629Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "test_pending",
+        "to": "test_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T07:06:35.648Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "test_passed",
+        "to": "archiving",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T07:06:42.742Z",
+      "agent": "cli",
+      "action": "stage_verification",
+      "detail": {
+        "stage": "v1.6.7-stage-140",
+        "result": "pass",
+        "kind": "test",
+        "by": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-12T07:06:47.418Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "archiving",
+        "to": "done",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
       }
     }
   ],

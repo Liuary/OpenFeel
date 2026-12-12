@@ -231,3 +231,97 @@ describe('第 4 类解释器脚本写特征（REQ-077 T2：堵审计盲区）', 
     expect(stderrSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('openfeel 写子命令判定（v1.6.8 / REQ-079 逃生口一）', () => {
+  let cwd: string;
+
+  beforeEach(() => {
+    cwd = makeWorkspace();
+  });
+
+  afterEach(() => {
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  it('node bin/openfeel.js archive delete → openfeel-write deny（不再是 shell-no-write 静默放行）', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    const message = guard(shellExecution(cwd, 'node bin/openfeel.js archive delete v1.7.0 --confirm v1.7.0'));
+    expect(typeof message).toBe('string');
+    const lines = auditLines(cwd);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].event).toBe('guard_deny');
+    expect(lines[0].decision).toBe('deny');
+    expect(lines[0].kind).toBe('openfeel-write');
+    expect(lines[0].reason).toBe('shell-openfeel-write');
+    // 审计诚实性：绝不能再记成「没有写」
+    expect(lines[0].reason).not.toBe('shell-no-write');
+  });
+
+  it('裸 openfeel 三载体同判定：archive delete / config set / update 都是 openfeel-write', () => {
+    for (const command of [
+      'openfeel archive delete v1.7.0 --confirm v1.7.0',
+      'openfeel config set lang en',
+      'openfeel update',
+      'npx openfeel archive v1.7.0',
+      'node ./bin/openfeel.js migrate',
+    ]) {
+      const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+      expect(typeof guard(shellExecution(cwd, command)), command).toBe('string');
+      const row = auditLines(cwd).at(-1);
+      expect(row?.kind, command).toBe('openfeel-write');
+      expect(row?.reason, command).toBe('shell-openfeel-write');
+    }
+  });
+
+  it('只读矩阵零变化：Get-Content / Select-String / node --version / openfeel 只读子命令仍静默允许', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      'Get-Content README.md',
+      'Select-String -Path a.txt -Pattern x',
+      'node --version',
+      'node bin/openfeel.js --version',
+      'node bin/openfeel.js flow status',
+      'openfeel flow status',
+      'openfeel req list',
+      'openfeel config get',
+      'openfeel lint i18n',
+    ]) {
+      expect(guard(shellExecution(cwd, command)), command).toBeUndefined();
+    }
+    // 只读命令不落 deny/warn 审计；`openfeel` 仍在 READONLY_PROGRAMS → allow 理由仍是 shell-no-write
+    const rows = auditLines(cwd);
+    expect(rows.some((row) => row.event === 'guard_deny')).toBe(false);
+    expect(rows.some((row) => row.event === 'guard_shell_unresolved')).toBe(false);
+    const openfeelAllow = rows.filter((row) => row.reason === 'shell-no-write');
+    expect(openfeelAllow.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.kind === 'none' || row.kind === 'readonly-interpreter')).toBe(true);
+  });
+
+  it('openfeel 写子命令在 OPENFEEL_SHELL_GATE=warn 下降级为告警，但 reason 仍真实（不得回退 shell-no-write）', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN', shellGate: 'warn' });
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(guard(shellExecution(cwd, 'openfeel archive delete v1.7.0'))).toBeUndefined();
+      const row = auditLines(cwd).at(-1);
+      expect(row?.event).toBe('guard_shell_downgraded');
+      expect(row?.decision).toBe('warn');
+      expect(row?.reason).toBe('shell-openfeel-write');
+      expect(stderrSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      stderrSpy.mockRestore();
+    }
+  });
+
+  it('`--publish` 等真实发布参数无条件拒绝（含 npm run 形式），且不依赖相位', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      'node scripts/release.mjs --publish',
+      'node scripts/release.mjs --tag',
+      'node scripts/release.mjs --push',
+      'npm run release -- --publish',
+    ]) {
+      expect(typeof guard(shellExecution(cwd, command)), command).toBe('string');
+      expect(auditLines(cwd).at(-1)?.reason, command).toBe('shell-release-publish');
+    }
+  });
+});

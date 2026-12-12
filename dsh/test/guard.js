@@ -913,7 +913,6 @@ check('D-126-02 ⑦：shell 跑 openfeel 只读子命令 → 放行', () => {
     'openfeel chore --status',
     'openfeel flow plan stage list',
     'openfeel flow checkpoint list',
-    'openfeel dev sync',
   ]) {
     assert.equal(projectOnly(shellExec('pwsh', cwd, command)), undefined, command);
   }
@@ -3204,8 +3203,10 @@ check('A67.5（fix 2）：node 脚本按路径决定是否读内容（scripts/**
   ].join('\n'), 'utf8');
   // 选择：**deny**（不是 warn）—— 正文是 JS，按 shell 语义不可判定；而发布/提交类脚本的
   // 真实动作就在正文里，「判不了就 warn 放行」等于把发布通道敞开。要求人工在外部终端执行。
+  // v1.6.8 / REQ-079：`--publish` 现在由 `matchReleasePublishInvocation` 无条件拒（A79.4），
+  // 这里改用「无参数」调用继续钉 highRisk + 正文不可判定这条独立路径。
   assert.equal(
-    typeof projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --publish')),
+    typeof projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs')),
     'string',
   );
   const denied = readAudit(cwd).at(-1);
@@ -3304,7 +3305,8 @@ check('A72.1 负向：无 flag / 未知 flag（--with-market）/ other/release.m
   const cases = [
     // 闭合集合：一个 safe flag 都没有 → 不成立
     'node scripts/release.mjs',
-    // 既有参数里也不在白名单（A74.2 的新参数同理，属已知边界）
+    // 未知参数（`--with-market`）仍不在白名单；A74.2 的 `--bump` 已于 v1.6.8 / REQ-079
+    // 进同一份白名单（见下方 A79.5），不再属于这条负例。
     'node scripts/release.mjs --with-market',
     // 路径变体：basename 对但相对项目根不是 scripts/release.mjs
     'node other/release.mjs --dry-run',
@@ -3334,6 +3336,132 @@ check('A72.1：TEMP 下的同名 `release.mjs --dry-run` 仍拒绝（realpath �
   assert.equal(row.event, 'guard_deny');
   assert.equal(row.kind, 'class1');
   assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted');
+  // REQ-079：bump 白名单同样绑定 realpath —— 仓外同名脚本拿不到 bump reason。
+  assert.equal(typeof projectOnly(shellExec('bash', cwd, `node "${tempScript}" --bump patch --confirm`)), 'string');
+  assert.notEqual(readAudit(cwd).at(-1).detail?.reason, 'release-bump-allowlisted');
+});
+
+// ── v1.6.8 / REQ-079：openfeel 写子命令判定 + `--check` 语义对齐 + release bump ──
+
+check('A79.1：openfeel 写子命令判定（裸 openfeel / npx / node bin 三载体）→ 第 1 类 shell-openfeel-write', () => {
+  const cwd = project('a79-openfeel-write', planFlow);
+  const commands = [
+    // escape hatch 1 的核心：旧口径这些全是 kind:"none" + 审计 shell-no-write
+    'openfeel archive delete v1.7.0 --confirm v1.7.0',
+    'openfeel archive v1.7.0',
+    // `archive list` 不是子命令，是「归档名为 list 的阶段」→ 仍是写
+    'openfeel archive list',
+    'openfeel config set lang en',
+    'openfeel config set-lang en',
+    'openfeel config unset lang',
+    'openfeel model set openfeel-executor provider/model',
+    'openfeel update',
+    'openfeel setup',
+    'openfeel init',
+    'openfeel migrate',
+    'openfeel dev sync',
+    'openfeel dev clean',
+    'openfeel lint fill',
+    'openfeel knowledge add',
+    'openfeel plan stage add',
+    'openfeel plan scheme publish',
+    'openfeel roadmap create',
+    'openfeel dashboard',
+    'openfeel view accept REV-001',
+    // 三载体共用同一判定单点
+    'npx openfeel archive delete v1.7.0',
+    'npx openfeel config set lang en',
+    'node bin/openfeel.js archive delete v1.7.0',
+    'node ./bin/openfeel.js config set lang en',
+  ];
+  for (const command of commands) {
+    assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_deny', command);
+    assert.equal(row.decision, 'deny', command);
+    assert.equal(row.kind, 'openfeel-write', command);
+    assert.equal(row.reason, 'shell-openfeel-write', command);
+    // 审计诚实性：绝不能再记成「没有写」
+    assert.notEqual(row.reason, 'shell-no-write', command);
+  }
+});
+
+check('A79.2：只读子命令零误伤（openfeel 仍在 READONLY_PROGRAMS：理由=shell-no-write）', () => {
+  const cwd = project('a79-openfeel-read', planFlow);
+  const commands = [
+    'openfeel flow status',
+    'openfeel flow next --json',
+    'openfeel flow current',
+    'openfeel req list',
+    'openfeel req show REQ-079',
+    'openfeel req board',
+    'openfeel config get',
+    'openfeel config get-lang',
+    'openfeel config list-projects',
+    'openfeel config effective',
+    'openfeel model list',
+    'openfeel model get openfeel-executor',
+    'openfeel dev status',
+    'openfeel lint i18n',
+    'openfeel lint kb',
+    'openfeel lint req',
+    'openfeel lint adherence',
+    'openfeel knowledge list',
+    'openfeel knowledge search guard',
+    'openfeel knowledge index',
+    'openfeel knowledge dedup',
+    'openfeel plan stage list',
+    'openfeel plan scheme list',
+    'openfeel roadmap show',
+    'openfeel project overview',
+    'openfeel view list',
+    'openfeel instructions',
+    'openfeel --version',
+    'openfeel chore --status',
+    'openfeel chore --end',
+  ];
+  for (const command of commands) {
+    assert.equal(projectOnly(shellExec('bash', cwd, command)), undefined, command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_allow', command);
+    assert.equal(row.kind, 'none', command);
+    assert.equal(row.reason, 'shell-no-write', command);
+  }
+  // `node bin/openfeel.js <只读子命令>`：node 载体本身不读正文（第 4 类），但纯读 → 静默
+  // 放行、0 新增审计（T2 的 `/bin/openfeel.js` 例外必须仍然成立）。
+  const before = readAudit(cwd).length;
+  assert.equal(projectOnly(shellExec('bash', cwd, 'node bin/openfeel.js flow status')), undefined);
+  assert.equal(projectOnly(shellExec('bash', cwd, 'node bin/openfeel.js --version')), undefined);
+  assert.equal(readAudit(cwd).length, before);
+});
+
+check('A79.3：`node <脚本> --check` 与不带 `--check` 同结论（--check 不影响「是否读正文」）', () => {
+  // 用**仓库自身的** scripts/release.mjs 当载体（正文里确有 `git commit` 形态 → whole-tree）：
+  // 若 `--check` 仍命中 INTERPRETER_INLINE_FLAGS，正文不读 → 第 4 类 undecidable，这条必红。
+  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const kindOfRepo = (command) => classifyShellCommand({ command, baseDir: repoRoot, shell: 'bash' }).kind;
+  assert.equal(kindOfRepo('node scripts/release.mjs --check'), kindOfRepo('node scripts/release.mjs'));
+  assert.equal(kindOfRepo('node scripts/release.mjs --check'), 'whole-tree');
+  assert.equal(kindOfRepo('node --check scripts/release.mjs'), 'whole-tree');
+  // 默认「不读正文」的口径没被顺手改掉：非 scripts/** 的 node 脚本仍是第 4 类
+  assert.equal(kindOfRepo('node dsh/lib/guard.js'), 'undecidable');
+  // 只读内联解释器语义不变
+  assert.equal(kindOfRepo('node -e "console.log(1)"'), 'readonly-interpreter');
+  // guard 级：两条写法在 plan 相位拿到同一条拒绝 reason（证明判定一致，不只是 kind 一致）。
+  // 这里用临时项目夹具（不碰真实仓库的 `.openfeel/**` 运行态）。
+  const cwd = project('a79-check-consistency', planFlow);
+  mkdirSync(join(cwd, 'scripts'), { recursive: true });
+  writeFileSync(join(cwd, 'scripts', 'release.mjs'), [
+    '#!/usr/bin/env node',
+    "import { execFileSync } from 'node:child_process';",
+    "execFileSync('git', ['commit', '-am', 'release']);",
+  ].join('\n'), 'utf8');
+  assert.equal(typeof projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --check')), 'string');
+  const withCheck = readAudit(cwd).at(-1);
+  assert.equal(typeof projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs')), 'string');
+  const withoutCheck = readAudit(cwd).at(-1);
+  assert.equal(withCheck.reason, withoutCheck.reason);
+  assert.equal(withCheck.kind, withoutCheck.kind);
 });
 
 check('A67.6（fix 3）：`.cmd` 正文按 cmd 语义分类（copy/move 只算目标；del/ren 全算；`>` 重定向算写）', () => {

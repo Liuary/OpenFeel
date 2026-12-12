@@ -1204,6 +1204,56 @@ const OPENFEEL_READONLY_VERBS = new Set([
   'health', 'recover', 'retry', 'list', 'show', 'board', 'help', 'version',
 ]);
 
+/* ── v1.6.8 / REQ-079：openfeel 写子命令判定（escape hatch 1）───────────────
+ *
+ * 旧口径只认 `OPENFEEL_WRITE_VERBS` 的四个动词（flow/stage/req/chore），而 `openfeel`
+ * 整体在 `READONLY_PROGRAMS`（见下方 :1246 附近），于是 `archive delete`（**不可逆**删
+ * 版本分片）、`config set` / `model set`、`update` / `setup` / `init` / `migrate` 全部
+ * `kind:"none"` 静默放行，审计还写成 `shell-no-write`（把「确认不写」错记成事实）。
+ *
+ * 新口径（**按子命令判定**，fail-closed）：
+ * 1. 动词 ∈ `OPENFEEL_BARE_WRITE_VERBS`（update/setup/init/migrate）→ 无论有没有子命令都判写；
+ * 2. 动词 ∈ `OPENFEEL_WRITE_CAPABLE_VERBS` → 只有子命令命中该动词的只读白名单才放行，
+ *    **未登记的子命令一律判写**（`archive <stage>` / `archive list`（list 是阶段名）都算写）；
+ * 3. 表外动词（`instructions` / `test` 等）维持既有 `READONLY_PROGRAMS` 零成本放行 ——
+ *    这是本需求的已知边界（未见写证据的动词不主动翻成写），维护规则见 `dsh/ADAPTER.md`。
+ * 四条载体（裸 `openfeel` / `npx openfeel` / `node bin/openfeel.js` / `Start-Process openfeel`）
+ * 共用 `isOpenFeelWriteInvocation` 这一判定单点。
+ * ─────────────────────────────────────────────────────────────────────── */
+
+/** 写类动词：既可能写、又可能有只读子命令（按子命令收窄）。 */
+const OPENFEEL_WRITE_CAPABLE_VERBS = new Set([
+  'archive', 'config', 'model', 'plan', 'knowledge', 'lint', 'roadmap', 'dev',
+  'project', 'view', 'dashboard',
+]);
+
+/**
+ * 裸命令即写：没有子命令也算写（`openfeel update` 会改项目/全局文件；`openfeel dashboard`
+ * 缺省就往 `.openfeel/tmp/dashboard.html` 写快照）。不放进 `OPENFEEL_WRITE_VERBS` 是为了
+ * 保持既有四动词（flow/stage/req/chore）的分支零改动。
+ */
+const OPENFEEL_BARE_WRITE_VERBS = new Set(['update', 'setup', 'init', 'migrate', 'dashboard']);
+
+/**
+ * 每动词的**只读**子命令白名单（取值以 `src/commands/*.ts` 的 `.command('…')` 为准）。
+ * 动词在写类表里、但子命令不在此表 → 判写。`plan` 是二级结构（`plan stage|scheme <sub>`），
+ * 在 `isOpenFeelWriteInvocation` 里特判，与 `flow plan` 的既有写法同源。
+ */
+const OPENFEEL_READONLY_SUBCOMMANDS = new Map([
+  // archive：**没有**只读子命令（`archive list` 是「归档名为 list 的阶段」，仍属写）
+  ['archive', new Set()],
+  ['config', new Set(['get', 'get-lang', 'list-projects', 'effective'])],
+  ['model', new Set(['get', 'list'])],
+  ['knowledge', new Set(['list', 'search', 'index', 'dedup'])],
+  ['lint', new Set(['i18n', 'kb', 'req', 'adherence'])],
+  ['roadmap', new Set(['show'])],
+  ['dev', new Set(['status'])],
+  ['project', new Set(['overview'])],
+  ['view', new Set(['list'])],
+  // dashboard：缺省就往 `.openfeel/tmp/dashboard.html` 写快照 → 整动词判写
+  ['dashboard', new Set()],
+]);
+
 /* ── op-005 / P0-1：默认 fail-closed 所需的正面证据表 ─────────────────────
  *
  * 规则变更：**无法判定「这条命令不写」→ 第 4 类（undecidable，默认 warn）**，
@@ -1242,7 +1292,10 @@ const READONLY_PROGRAMS = new Set([
   'format-table', 'ft', 'format-list', 'fl', 'format-wide', 'fw', 'out-string', 'out-host',
   'write-host', 'write-output', 'write', 'echo', 'start-sleep', 'compare-object',
   'convertto-json', 'convertfrom-json', 'get-filehash', 'get-acl', 'select', 'where', '%', '?',
-  // openfeel：写子命令已在上游 `matchOpenFeelWrite` 拦掉，能走到这里的都是只读动词
+  // openfeel：写子命令由上游 `matchOpenFeelWrite` → `isOpenFeelWriteInvocation` **按子命令**
+  // 判定（v1.6.8 / REQ-079：写类动词表 + 每动词只读子命令白名单 + 裸写动词表），
+  // 能走到这里的都是确认只读的子命令（`flow status` / `req list` / `config get` …）。
+  // 不要为了「写子命令更严格」把 openfeel 整体移出本表：那会把所有只读命令推到第 4 类。
   'openfeel',
 ]);
 
@@ -1404,8 +1457,16 @@ const CMD_SCRIPT_FLAGS = new Set(['c', 'k']);
  */
 const CMD_PRE_SWITCHES = new Set(['a', 'd', 'e', 'f', 'q', 's', 'u', 'v']);
 
-/** 解释器内联旗标（`node -e` / `--eval` / `-p` / `-i`）。 */
-const INTERPRETER_INLINE_FLAGS = /^(?:-e|--eval|-p|--print|-i|--interactive|-c|--check)$/i;
+/**
+ * 解释器内联旗标（`node -e` / `--eval` / `-p` / `-i`）。
+ *
+ * v1.6.8 / REQ-079（escape hatch 2）：`--check` **不再**在此列。它不是内联代码标志
+ * （只是「做语法检查、不执行」），命中它会让 `resolveWrapperScript` 直接 `continue`，
+ * 正文**一个字都不读** —— 于是 `node scripts/release.mjs --check` 得到 `undecidable`
+ * 而同一脚本不带 `--check` 得到 `whole-tree`，同一份正文两个结论。现在 `--check` 只影响
+ * 「是否执行」，**不影响「是否读正文」**：带不带它都读正文、按同一结论处理。
+ */
+const INTERPRETER_INLINE_FLAGS = /^(?:-e|--eval|-p|--print|-i|--interactive|-c)$/i;
 
 /**
  * 同一命令内「一次字面量赋值」：`$f='src/x.ts'` / `F=src/x.ts` / `export F=x`。
@@ -2149,7 +2210,10 @@ function isOpenFeelWriteInvocation(args) {
   const verbIndex = value.findIndex((token) => !token.startsWith('-'));
   if (verbIndex === -1) return false;
   const verb = value[verbIndex].toLowerCase();
-  if (!OPENFEEL_WRITE_VERBS.has(verb)) return false;
+  // REQ-079：裸命令即写（`openfeel update` / `setup` / `init` / `migrate`）——
+  // 它们没有子命令也照样改文件，必须先于「子命令为空 → 只读」的早退判写。
+  if (OPENFEEL_BARE_WRITE_VERBS.has(verb)) return true;
+  if (!OPENFEEL_WRITE_VERBS.has(verb) && !OPENFEEL_WRITE_CAPABLE_VERBS.has(verb)) return false;
   const rest = value.slice(verbIndex + 1);
   // chore：`--status` / `--end` 放行（只读 / 收口）；带说明或 `--ttl-min` 视为开启 → 拒。
   if (verb === 'chore') {
@@ -2164,6 +2228,17 @@ function isOpenFeelWriteInvocation(args) {
   }
   const sub = nonFlags[1];
   if (sub === undefined) return false;
+  // REQ-079：写类动词**先**按自己的只读子命令白名单判定，不能先过通用只读动词集 ——
+  // 否则 `openfeel archive list` 命中的 `list` 会被当成只读子命令放行（它其实是阶段名，
+  // 对应「归档那个阶段」，是写）。未登记的子命令一律判写（fail-closed）。
+  if (OPENFEEL_WRITE_CAPABLE_VERBS.has(verb)) {
+    // `plan stage list` / `plan scheme list`：二级结构，只读只看 `nonFlags[2]`（与 flow 同源）。
+    if (verb === 'plan') {
+      return !((sub === 'stage' || sub === 'scheme') && nonFlags[2] === 'list');
+    }
+    const readonlySubs = OPENFEEL_READONLY_SUBCOMMANDS.get(verb);
+    return !(readonlySubs !== undefined && readonlySubs.has(sub));
+  }
   if (OPENFEEL_READONLY_VERBS.has(sub)) return false;
   // 只读特例：`checkpoint list` / `plan stage list` / `plan scheme list` / `review list`
   if (verb === 'flow' && sub === 'checkpoint') return nonFlags[2] !== 'list';

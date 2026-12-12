@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-12T07:06:42.742Z",
-    "revision": 2785,
+    "updated": "2026-12-12T07:06:47.449Z",
+    "revision": 2786,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -63,7 +63,7 @@
     "last_req_seq": 78
   },
   "pipeline": {
-    "phase": "active",
+    "phase": "done",
     "current": {
       "stage": "v1.6.7-stage-140",
       "op": ""
@@ -73,8 +73,8 @@
   "stages": {
     "v1.6.7-stage-140": {
       "name": "v1.6.7-stage-140",
-      "phase": "archiving",
-      "status": "archiving",
+      "phase": "done",
+      "status": "done",
       "deps": [],
       "ops": {},
       "workflow_mode": "full",
@@ -86,8 +86,8 @@
       ],
       "stats": {
         "start_time": "2026-12-11T16:11:47.894Z",
-        "end_time": "",
-        "duration_ms": 0
+        "end_time": "2026-12-12T07:06:47.425Z",
+        "duration_ms": 53699531
       },
       "verification": {
         "result": "pass",
@@ -102,15 +102,6 @@
   },
   "reviews": [],
   "log": [
-    {
-      "time": "2026-11-24T15:08:25.779Z",
-      "agent": "cli",
-      "action": "requirement_claim",
-      "detail": {
-        "id": "REQ-066",
-        "owner": "Liuary"
-      }
-    },
     {
       "time": "2026-11-24T15:08:28.195Z",
       "agent": "cli",
@@ -2185,6 +2176,18 @@
         "result": "pass",
         "kind": "test",
         "by": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-12T07:06:47.418Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-140",
+        "from": "archiving",
+        "to": "done",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
       }
     }
   ],

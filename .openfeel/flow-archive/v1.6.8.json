@@ -1,0 +1,234 @@
+{
+  "version": "v1.6.8",
+  "stages": {
+    "v1.6.8-stage-141": {
+      "name": "v1.6.8-stage-141",
+      "phase": "done",
+      "status": "done",
+      "deps": [],
+      "ops": {},
+      "workflow_mode": "full",
+      "requirements": [
+        {
+          "id": "REQ-079",
+          "order": 0
+        },
+        {
+          "id": "REQ-080",
+          "order": 1
+        }
+      ],
+      "stats": {
+        "start_time": "2026-12-12T09:46:46.823Z",
+        "end_time": "2026-12-12T16:18:35.076Z",
+        "duration_ms": 23508253
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "test",
+        "by": "Liuary",
+        "at": "2026-12-12T16:18:31.440Z",
+        "note": "v1.6.8 收口：guard 与真实写路径对齐（openfeel 写子命令判定、--check 语义、发布白名单与发布参数硬拒、requiresCli 校验），并修回 B3 引入的 guard 第 4 类回归 + 关闭两个静默洞。全量 2846 绿、dsh guard 203/203。",
+        "evidence": "npx vitest run --maxWorkers=4 → 0（115 files / 2846 tests）；node dsh/test/guard.js → 0（203/203）；node bin/openfeel.js lint i18n → 0（1384 键）；五处版本一致 1.6.8（root / dsh / lock 顶层 / lock packages[\"\"] / requiresCli>=1.6.8）；CHANGELOG 顶部 `## [1.6.8] - 2026-12-13`；提交 737961b4、454e6e7f（REQ-079）、eea13085、6aad1911、6f2093a8（REQ-080）、8ef8bbfe（发布）；两需求独立复核 PASS",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    }
+  },
+  "reviews": [],
+  "log": [
+    {
+      "time": "2026-12-12T09:25:49.355Z",
+      "agent": "cli",
+      "action": "register_stage",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "deps": []
+      }
+    },
+    {
+      "time": "2026-12-12T09:46:46.817Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "plan_pending",
+        "to": "plan_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "time": "2026-12-12T09:46:46.836Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "plan_passed",
+        "to": "scheme_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T09:46:46.852Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "scheme_pending",
+        "to": "scheme_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T09:46:46.872Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "scheme_passed",
+        "to": "exec_running",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:20.536Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "exec_running",
+        "to": "review_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:20.556Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "review_pending",
+        "to": "review_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:27.385Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "review_passed",
+        "to": "test_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:27.402Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "test_pending",
+        "to": "test_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:27.418Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "test_passed",
+        "to": "archiving",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:35.071Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "archiving",
+        "to": "done",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "id": "REQ-079",
+      "title": "guard 与写路径口径统一：两个反向逃生口 + release bump 可执行化 + requiresCli 校验",
+      "status": "done",
+      "created_at": "2026-12-12T09:30:47.197Z",
+      "updated_at": "2026-12-12T10:30:29.046Z",
+      "target_version": "v1.6.8",
+      "priority": "P0",
+      "body_path": ".openfeel/requirements/REQ-079.md",
+      "owner": "Liuary",
+      "claimed_at": "2026-12-12T09:46:45.348Z",
+      "review": {
+        "result": "pass",
+        "by": "Liuary",
+        "at": "2026-12-12T10:30:29.045Z",
+        "note": "REQ-079 完成：guard 两个反向逃生口关闭（openfeel 写子命令判定、--check 读正文）、发布路径统一为项目根绑定的白名单、requiresCli 补齐写入与校验、发布参数 8 相位硬拒、文档口径收口。提交 737961b4 / 454e6e7f，2843 全量绿。",
+        "independent": false,
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "manual",
+        "by": "Liuary",
+        "at": "2026-12-12T10:30:29.045Z",
+        "note": "REQ-079 完成：guard 两个反向逃生口关闭（openfeel 写子命令判定、--check 读正文）、发布路径统一为项目根绑定的白名单、requiresCli 补齐写入与校验、发布参数 8 相位硬拒、文档口径收口。提交 737961b4 / 454e6e7f，2843 全量绿。",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "id": "REQ-080",
+      "title": "修 B3 回归：guard 第 4 类 5 条断言失败（降噪不得改判 allow）+ dsh guard 套件纳入守护",
+      "status": "done",
+      "created_at": "2026-12-12T15:26:13.336Z",
+      "updated_at": "2026-12-12T16:14:36.127Z",
+      "target_version": "v1.6.8",
+      "priority": "P0",
+      "body_path": ".openfeel/requirements/REQ-080.md",
+      "owner": "Liuary",
+      "claimed_at": "2026-12-12T15:26:22.469Z",
+      "review": {
+        "result": "pass",
+        "by": "Liuary",
+        "at": "2026-12-12T16:14:36.127Z",
+        "note": "REQ-080 完成：修 B3 回归（guard 第 4 类 5 条断言恢复 203/203）+ 关闭引号内 $()/反引号与 PS @() 两个静默洞 + dsh guard 套件纳入 vitest 守护 + 降噪口径改为 stderr。提交 eea13085 / 6aad1911 / 6f2093a8，2846 全量绿。",
+        "independent": false,
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "manual",
+        "by": "Liuary",
+        "at": "2026-12-12T16:14:36.127Z",
+        "note": "REQ-080 完成：修 B3 回归（guard 第 4 类 5 条断言恢复 203/203）+ 关闭引号内 $()/反引号与 PS @() 两个静默洞 + dsh guard 套件纳入 vitest 守护 + 降噪口径改为 stderr。提交 eea13085 / 6aad1911 / 6f2093a8，2846 全量绿。",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    }
+  ],
+  "counts": {
+    "stages": 1,
+    "reviews": 0,
+    "log": 11,
+    "requirements": 2
+  },
+  "schemaVersion": 1,
+  "archived_at": "2026-12-12T16:18:39.096Z"
+}

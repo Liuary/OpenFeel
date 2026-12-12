@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-12T16:18:31.440Z",
-    "revision": 2808,
+    "updated": "2026-12-12T16:18:35.097Z",
+    "revision": 2809,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -64,7 +64,7 @@
     "last_req_seq": 80
   },
   "pipeline": {
-    "phase": "active",
+    "phase": "done",
     "current": {
       "stage": "v1.6.8-stage-141",
       "op": ""
@@ -74,8 +74,8 @@
   "stages": {
     "v1.6.8-stage-141": {
       "name": "v1.6.8-stage-141",
-      "phase": "archiving",
-      "status": "archiving",
+      "phase": "done",
+      "status": "done",
       "deps": [],
       "ops": {},
       "workflow_mode": "full",
@@ -91,8 +91,8 @@
       ],
       "stats": {
         "start_time": "2026-12-12T09:46:46.823Z",
-        "end_time": "",
-        "duration_ms": 0
+        "end_time": "2026-12-12T16:18:35.076Z",
+        "duration_ms": 23508253
       },
       "verification": {
         "result": "pass",
@@ -107,17 +107,6 @@
   },
   "reviews": [],
   "log": [
-    {
-      "time": "2026-11-24T18:10:16.378Z",
-      "agent": "cli",
-      "action": "requirement_review",
-      "detail": {
-        "id": "REQ-064",
-        "result": "pass",
-        "by": "code-reviewer-v17",
-        "independent": true
-      }
-    },
     {
       "time": "2026-11-24T18:10:24.767Z",
       "agent": "cli",
@@ -2198,6 +2187,18 @@
         "result": "pass",
         "kind": "test",
         "by": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:35.071Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "archiving",
+        "to": "done",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
       }
     }
   ],

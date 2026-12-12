@@ -1,3 +1,32 @@
+## [1.6.8] - 2026-12-13
+
+> 把「门禁怎么判」和「真实怎么写」对齐到同一条口径：关掉两个**反向逃生口**（`openfeel <写子命令>` 被列进只读程序静默放行、`node <脚本> --check` 跳过正文检查）、打开被两头夹死的发布路径（`--bump` 进 guard 白名单、`requiresCli` 归 bump 写与校验、真实发布参数 8 相位硬拒）、把 1.6.7 带出去的 5 条 guard 回归修回 **203/203**，并纠正一个被误用的指标 —— 降噪的合法对象是 **stderr**，审计是安全账本。
+> 需求 REQ-079、REQ-080（阶段 v1.6.8-stage-141，**本批次一次性发布**）。
+
+### Added
+- [stage-141] **`openfeel` 写子命令按子命令判定（REQ-079 / 737961b4）**：`openfeel` 仍在 `READONLY_PROGRAMS` 里（只读子命令保持零成本放行），写类判定改由三张表收窄 —— 写类动词 `OPENFEEL_WRITE_CAPABLE_VERBS` + 每动词只读子命令 `OPENFEEL_READONLY_SUBCOMMANDS` + 裸命令即写 `OPENFEEL_BARE_WRITE_VERBS`。`openfeel archive delete` / `config set` / `update` / `setup` / `migrate` 不再被判 `kind:"none"` 静默放行：默认档 deny（`kind=openfeel-write` / `reason=shell-openfeel-write`），`OPENFEEL_SHELL_GATE=warn` 下降级为告警但 reason 仍真实，**绝不回写 `shell-no-write`**；三载体（裸 `openfeel` / `npx openfeel` / `node <...>/bin/openfeel.js`）同判定。**仍是 fail-open 边界**：未登记进写类动词表的动词照旧走 `READONLY_PROGRAMS` —— 新增写型 CLI 子命令必须同步改这三张表（`dsh/ADAPTER.md` 已写明）。
+- [stage-141] **发布参数 8 相位硬拒（REQ-079 / 454e6e7f）**：`--publish` / `--tag` / `--push` / `--commit-archive` **无条件拒绝**（第 1 类 `shell-release-publish`，与相位无关），`npm run release -- --publish` 这条第 4 类「盲放」路径同样被挡（先解析透传 argv 再判）。发 npm 走 push master 后的 CI publish job。
+- [stage-141] **`--bump` 进 guard 白名单（REQ-079 / 454e6e7f）**：`--bump <kind>` 值感知（`--bump=patch` 也算）、须带 `--dry-run` 或 `--confirm`、`--reason <文本>` 被消费，realpath 必须等于 `<项目根>/scripts/release.mjs`（TEMP / 仓外同名脚本照旧拒绝）→ class 4 warn + 审计 `release-bump-allowlisted`，**不经过 whole-tree 相位门**（发版收口常在 `done`、无活跃阶段；这是自觉让步，由 `--confirm` + 独立 reason 兜底）。此前 `node scripts/release.mjs --bump` 被 class 1 拒、`npm run release -- --bump` 靠 class 4 盲放，两条路判定不一致，agent 只能人工等价 bump（已连续两次发版绕行）。
+- [stage-141] **guard 套件纳入 vitest 守护（REQ-080 / eea13085）**：新增 `test/core/dsh-guard-suite.test.ts` 包住 `node dsh/test/guard.js`，断言 exit 0 且尾部「通过 X / Y」的 X===Y（实测 38.3s → `timeout: 120000`）。`dsh/test/guard.js` 不在 `npm test` 里，这正是 1.6.7 的 5 条回归连过两轮复核都没被发现的原因。
+
+### Changed
+- [stage-141] **降噪口径改为 stderr（REQ-080 / eea13085）**：第 4 类「判不了」的**审计与判定无条件** —— 删掉 B3a（`0fd4dbae`）在 `undecidableShell` warn 前插的 `!hasWriteHint(command)` 提前 `return`，`guard_shell_unresolved`（`decision=warn` / `kind=undecidable`）无条件落盘；`hasWriteHint` 职责收窄为「要不要写一行 stderr」。**两个口径必须分开写**：① live 审计口径（真实写 `.openfeel/log/guard-audit.jsonl`）undecidable warn 占比回到 ~50%（2026-12-12 实测 2640/5003 = **52.8%**）——这是**预期**不是回退，被 B3a 静默的 1876 行本来就是「判不了」的证据；② 回放口径（对历史命令逐条重判，只描述 stderr 会打扰多少）~15%（同日 764/5003 = **15.3%**）。REQ-077 的「warn 占比 ≤15%」判据据此**作废**（已在 `REQ-077.plan.md` 改标「已被 REQ-080 取代」，历史记录保留）。
+- [stage-141] **`node <脚本> --check` 语义对齐（REQ-079 / 737961b4）**：`--check` 只影响「是否执行」，**不再影响「是否读正文」** —— 带不带 `--check` 同结论（此前 `node scripts/release.mjs --check` 得 `undecidable`、不带得 `whole-tree`）。代价：零写盘的 `node scripts/build-market-index.mjs --check` 从 `undecidable` 翻成「读正文 → 写目标 `docs/market/index.json`」→ 按相位判定；CI 走 `npm run market:index:check`（npm 形式仍是第 4 类）不受影响。`node dsh/lib/guard.js` 仍是 `undecidable`（非 `scripts/**` 的 node 脚本默认不读正文）。
+- [stage-141] **文档口径更新（REQ-079 / 454e6e7f）**：`docs/commands.md` 头部快照从停在 `v1.6.5` 改为 `v1.6.7`；`dsh/ADAPTER.md` 新增 v1.6.8 节（写子命令判定 / `--check` 语义 / 发布参数与 bump 的三条已知边界），并标注 v1.6.5 节里「`--bump` 不进白名单」已被推翻。
+- [stage-141] 两包 lockstep → **1.6.8**（root / dsh / `package-lock.json` 顶层与 `packages[""]` 共 4 个版本字段；`openfeel.requiresCli` 同步抬到 `>=1.6.8`）；新建 `docs/releases/v1.6.8.md`；`docs/VERSIONS.md` 补 1.6.8 中英条目。
+
+### Fixed
+- [stage-141] **第 4 类 5 条断言恢复 203/203（REQ-080 / eea13085）**：`node dsh/test/guard.js` 从 **198/203（5 红）** 拉回 **203/203**。5 条同源（都断言 `readAudit(cwd)`）：未知命令 → 第 4 类、`& $var` / `$()` 命令替换、`-c alias.*` 硬拒 + 未知 git 子命令不再当 readonly、OF-05 子串不命中仍按第 4 类 warn、A67.3 不可读/超限/编码不明 → warn + detail。**5 条断言一个字没改**：`classifyShellCommand` 对这 5 族命令一直返回 `undecidable`，是 B3a 把「不记录」写成了「改判 allow」。这是 1.6.7 带出去的**回归**（`eb318299` 上 198/198 全绿），上一轮复核误判「HEAD 上就红」是因为基线取了已含回归的 `039d0fc3`。
+- [stage-141] **引号内 `$()` / 反引号 fail-closed（REQ-080 / 6aad1911）**：静默窄口原只看引号外，而 bash 与 PowerShell 的**双引号内**同样执行 `$()` / 反引号 —— `node bin/openfeel.js flow status "$(rm -rf x)"` 载体只读、外层却会真执行。现在引号内外一律按第 4 类 warn + 落审计。
+- [stage-141] **PowerShell `@()` 子表达式 fail-closed（REQ-080 / 6f2093a8）**：PS 7.6.11 实测 `@(1+1)` → 2 会真执行，故 `@(` 进静默窄口的 fail-closed 判据；`$[1+1]` 在 PS7 是字面量，**不**加判据（不过度收紧）。
+- [stage-141] **`--bump` 现在自己写 `requiresCli`（REQ-079 / 454e6e7f）**：版本字段 4 → **5**（新增 `dsh/package.json` 的 `openfeel.requiresCli = ">=<新版本>"`，展开保留既有键序 `adapter` 在前），`checkVersionConsistency` 对「缺失 / 旧值」都返回 `ok:false` 并点名该字段 —— 此前靠发版说明让人手补，漏补就是「装了新适配器却按旧 CLI 语义工作」，且 `test/core/release-metadata.test.ts` 的 lockstep 断言会红。
+
+### Notes
+- 验证基线（2026-12-13 实测）：`openfeel lint i18n` **1384 键**（exit 0）；`npx vitest run --maxWorkers=4` **115 个测试文件 / 2846 个用例**（exit 0）；`node dsh/test/guard.js` **203/203**（exit 0）。
+- 本批次是 **patch**（1.6.7 → 1.6.8）：两个反向逃生口都是**收紧**（默认档下更多命令被拒），发布路径是**放开**（`--bump` 白名单 + 5 字段写入），无公开契约破坏性变更 —— 没有新增/删除 CLI 子命令、没有新增 JSON 出口、DSH **工具数仍 15**。
+- `node scripts/release.mjs --bump patch --confirm` 本次仍被拒（运行中的宿主加载旧 guard，脚本正文含 `git commit` 命中第 1 类）；**不绕过**，按等价手工路径改 5 个字段（见 `docs/releases/v1.6.8.md` 的「发布流程」）。重启宿主后才能走白名单路径。
+- 发布走 CI（push master 后自动 `npm publish` 两个包），**不手动 publish、不打 tag**。
+
 ## [1.6.7] - 2026-12-12
 
 > 归档版本终于有了正规的删除入口：`openfeel archive delete <version>` 把「误归档」从手改 `flow-archive/*.json` + 手修 `meta.archived_versions` 的暗操作，变成一条带四类硬拒绝、破坏性确认与预演的命令；并顺手用它清掉了历史误归档的幽灵版本 `v1.7.0`。
@@ -1193,5 +1222,4 @@
 
 ### Fixed
 - 一期部署验证：首个测试项目端到端跑通，产出部署对比分析报告
-
 

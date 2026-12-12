@@ -17,6 +17,7 @@ import { join } from 'node:path';
 
 import {
   ARCHIVE_ARTIFACTS,
+  checkVersionConsistency,
   expandArchiveArtifacts,
   incVersion,
   parseArgs,
@@ -52,10 +53,25 @@ function makeProject({
   version = '1.6.0',
   dshVersion = '1.6.0',
   changelog = `## [${version}] - 2026-11-24\n\n- 条目\n`,
-}: { version?: string; dshVersion?: string; changelog?: string } = {}): string {
+  requiresCli = `>=${dshVersion}`,
+  omitRequiresCli = false,
+}: {
+  version?: string;
+  dshVersion?: string;
+  changelog?: string;
+  requiresCli?: string;
+  omitRequiresCli?: boolean;
+} = {}): string {
   const cwd = makeTempDir();
   writeFixture(cwd, 'package.json', `${JSON.stringify({ name: 'openfeel', version }, null, 2)}\n`);
-  writeFixture(cwd, 'dsh/package.json', `${JSON.stringify({ name: 'openfeel-dsh', version: dshVersion }, null, 2)}\n`);
+  // v1.6.8 / REQ-079：`openfeel.requiresCli` 纳入发布一致性校验 → 夹具默认写正确值，
+  // 需要测「缺失 / 旧值」时用 omitRequiresCli / requiresCli 覆盖。
+  const dshPkg = {
+    name: 'openfeel-dsh',
+    version: dshVersion,
+    ...(omitRequiresCli ? {} : { openfeel: { adapter: 'dsh', requiresCli } }),
+  };
+  writeFixture(cwd, 'dsh/package.json', `${JSON.stringify(dshPkg, null, 2)}\n`);
   writeFixture(cwd, 'CHANGELOG.md', changelog);
   return cwd;
 }
@@ -887,5 +903,78 @@ describe('REQ-074 A74.2 — --bump：版本起点 / 本批次清单 / 确认门'
     expect(Object.keys(payload).slice(-2)).toEqual(['batch', 'bump']);
     expect(payload.batch.version).toBe('1.6.5');
     expect(payload.bump.to).toBe('1.6.5');
+  });
+
+  it('v1.6.8 / REQ-079：bump 同时写 openfeel.requiresCli = ">=<目标版本>"（5 字段）', () => {
+    const cwd = makeBumpProject({ version: '1.6.4' });
+    const { runner } = makeRunner();
+    const { result, output } = runBump(
+      cwd,
+      ['--bump', 'minor', '--reason', '新增用户可见能力', '--confirm', '--skip-build'],
+      runner,
+      { nowMs: () => Date.parse('2026-11-27T00:00:00.000Z') },
+    );
+
+    expect(result.exitCode).toBe(0);
+    const dshPkg = JSON.parse(readFileSync(join(cwd, 'dsh/package.json'), 'utf8'));
+    expect(dshPkg.version).toBe('1.7.0');
+    expect(dshPkg.openfeel.requiresCli).toBe('>=1.7.0');
+    // 既有键不被覆盖（只改 requiresCli）
+    expect(dshPkg.openfeel.adapter).toBe('dsh');
+    expect(Object.keys(dshPkg.openfeel)).toEqual(['adapter', 'requiresCli']);
+  });
+
+  it('v1.6.8 / REQ-079：checkVersionConsistency 校验 requiresCli（正确 / 缺失 / 旧值；notesOnly 同样校验）', () => {
+    const rootPkg = { version: '1.6.7' };
+    const changelogText = '## [1.6.7] - 2026-12-12\n\n- 条目\n';
+
+    const ok = checkVersionConsistency({
+      rootPkg,
+      dshPkg: { version: '1.6.7', openfeel: { requiresCli: '>=1.6.7' } },
+      changelogText,
+    });
+    expect(ok.ok).toBe(true);
+    expect(ok.requiresCli).toBe('>=1.6.7');
+
+    const missing = checkVersionConsistency({ rootPkg, dshPkg: { version: '1.6.7' }, changelogText });
+    expect(missing.ok).toBe(false);
+    expect(missing.differences.join('\n')).toContain('requiresCli');
+
+    const stale = checkVersionConsistency({
+      rootPkg,
+      dshPkg: { version: '1.6.7', openfeel: { requiresCli: '>=1.6.6' } },
+      changelogText,
+    });
+    expect(stale.ok).toBe(false);
+    expect(stale.differences.join('\n')).toContain('requiresCli(>=1.6.6)');
+
+    // 草稿模式（--notes-only）只放宽 CHANGELOG / 目标版本，lockstep 仍强制
+    const notesOnly = checkVersionConsistency({
+      rootPkg,
+      dshPkg: { version: '1.6.7', openfeel: { requiresCli: '>=1.6.6' } },
+      changelogText,
+      notesOnly: true,
+    });
+    expect(notesOnly.ok).toBe(false);
+  });
+
+  it('v1.6.8 / REQ-079 反向：requiresCli 写回旧值 → 发布一致性门拒绝（exit 1、零写盘）', () => {
+    const cwd = makeBumpProject({ version: '1.6.4' });
+    writeFixture(
+      cwd,
+      'dsh/package.json',
+      `${JSON.stringify(
+        { name: 'openfeel-dsh', version: '1.6.4', openfeel: { adapter: 'dsh', requiresCli: '>=1.6.3' } },
+        null,
+        2,
+      )}\n`,
+    );
+    const before = versionSnapshot(cwd);
+    const { runner } = makeRunner();
+    const { result, output } = execute(cwd, ['--skip-build'], runner);
+
+    expect(result.exitCode).toBe(1);
+    expect(output).toContain('requiresCli');
+    expect(versionSnapshot(cwd)).toBe(before);
   });
 });

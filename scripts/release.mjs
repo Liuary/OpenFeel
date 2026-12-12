@@ -526,15 +526,18 @@ export function warnRecentRelease({ nowMs, lastReleaseAt, kind }) {
 }
 
 /**
- * 版本一致性（三处比对：根 package.json / dsh/package.json / CHANGELOG 顶部）。
+ * 版本一致性（三处比对 + `requiresCli` 下限：根 package.json / dsh/package.json / CHANGELOG 顶部）。
  * `--notes-only` 允许为目标版本（尚未写 CHANGELOG 段）生成草稿，因此跳过「目标版本 vs
- * package.json」与「CHANGELOG 顶部」两项；两个 package.json 的 lockstep 仍然强制。
+ * package.json」与「CHANGELOG 顶部」两项；两个 package.json 的 lockstep 与
+ * `openfeel.requiresCli === ">=" + dshVersion` **仍然强制**（v1.6.8 / REQ-079：
+ * 以前这条 lockstep 只靠发版说明让人手补，漏补就是「装了新适配器却按旧 CLI 语义工作」）。
  */
 export function checkVersionConsistency({ rootPkg, dshPkg, changelogText, version = null, notesOnly = false }) {
   const differences = [];
   const warnings = [];
   const rootVersion = String(rootPkg?.version ?? '').trim();
   const dshVersion = String(dshPkg?.version ?? '').trim();
+  const requiresCli = String(dshPkg?.openfeel?.requiresCli ?? '').trim();
   const changelogVersion = topChangelogVersion(changelogText);
   const target = version || rootVersion;
 
@@ -542,6 +545,12 @@ export function checkVersionConsistency({ rootPkg, dshPkg, changelogText, versio
   if (dshVersion === '') differences.push('dsh/package.json 缺少 version 字段');
   if (rootVersion !== '' && dshVersion !== '' && rootVersion !== dshVersion) {
     differences.push(`package.json(${rootVersion}) ≠ dsh/package.json(${dshVersion})`);
+  }
+  // v1.6.8 / REQ-079：适配器声明的 CLI 下限必须与本包版本逐字 lockstep（缺失也算差异）。
+  if (requiresCli === '') {
+    differences.push('dsh/package.json 缺少 openfeel.requiresCli 字段');
+  } else if (dshVersion !== '' && requiresCli !== `>=${dshVersion}`) {
+    differences.push(`dsh/package.json openfeel.requiresCli(${requiresCli}) ≠ >=${dshVersion}`);
   }
 
   if (notesOnly) {
@@ -557,7 +566,7 @@ export function checkVersionConsistency({ rootPkg, dshPkg, changelogText, versio
     }
   }
 
-  return { ok: differences.length === 0, version: target, rootVersion, dshVersion, changelogVersion, differences, warnings };
+  return { ok: differences.length === 0, version: target, rootVersion, dshVersion, requiresCli, changelogVersion, differences, warnings };
 }
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1031,7 +1040,7 @@ export function runRelease(options = {}) {
     if (batch.warn !== null) emit(`  ! ${batch.warn}`);
 
     if (opts.dryRun === true) {
-      emit('  --dry-run：零写盘、零 git（将写 package.json / dsh/package.json / package-lock.json 的 4 个版本字段）');
+      emit('  --dry-run：零写盘、零 git（将写 package.json / dsh/package.json / package-lock.json 的 5 个版本字段，含 dsh/package.json.openfeel.requiresCli）');
       return finish(0, { version: targetVersion, batch, bump: bumpBase });
     }
 
@@ -1052,11 +1061,24 @@ export function runRelease(options = {}) {
       );
     }
 
-    // 写 4 个版本字段（root version / dsh version / lock 顶层 version / lock packages[""].version）。
-    // 先算后写；单次写失败即 exit 1（无事务回滚，由 git status 兜底）。
+    // 写 5 个版本字段（root version / dsh version / dsh openfeel.requiresCli /
+    // lock 顶层 version / lock packages[""].version）。
+    // v1.6.8 / REQ-079：`requiresCli` 也归 bump 管 —— 以前每次发版都要人在发版说明里
+    // 手补它（漏补 = 适配器声明的 CLI 下限过期）。先算后写；单次写失败即 exit 1
+    //（无事务回滚，由 git status 兜底）。
     const mutations = [
       ['package.json', (pkg) => { pkg.version = targetVersion; }],
-      ['dsh/package.json', (pkg) => { pkg.version = targetVersion; }],
+      [
+        'dsh/package.json',
+        (pkg) => {
+          pkg.version = targetVersion;
+          const openfeel = pkg.openfeel !== null && typeof pkg.openfeel === 'object' && !Array.isArray(pkg.openfeel)
+            ? pkg.openfeel
+            : {};
+          // 展开保留既有键序（`adapter` 在前），只改 `requiresCli`。
+          pkg.openfeel = { ...openfeel, requiresCli: `>=${targetVersion}` };
+        },
+      ],
       [
         'package-lock.json',
         (lock) => {

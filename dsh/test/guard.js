@@ -3281,20 +3281,23 @@ check('A72.1：`--skip-build` 与 `--dry-run --skip-build` 同样放行（闭合
   }
 });
 
-check('A72.6：`--publish` / `--commit-archive` / `--tag` / `--push` 仍 class 1 拒绝，且不放行 reason 零命中', () => {
+check('A72.6 / A79.4：`--publish` / `--commit-archive` / `--tag` / `--push` 无条件拒绝（第 1 类 release-publish，任何放行 reason 零命中）', () => {
   const cwd = releaseFixture('a72-release-publish');
   for (const argv of ['--publish', '--commit-archive', '--tag', '--push', '--dry-run --publish']) {
     assert.equal(typeof projectOnly(shellExec('bash', cwd, `node scripts/release.mjs ${argv}`)), 'string', argv);
     const row = readAudit(cwd).at(-1);
     assert.equal(row.event, 'guard_deny', argv);
     assert.equal(row.decision, 'deny', argv);
-    assert.equal(row.kind, 'class1', argv);
-    assert.equal(row.detail?.wrapper, 'node', argv);
+    // v1.6.8 / REQ-079：真实发布参数不再落「正文不可判定」的 class1 兜底，而是独立判定，
+    // 因此审计的 kind / reason 都能直读（这也是「与相位无关」的可验证证据）。
+    assert.equal(row.kind, 'release-publish', argv);
+    assert.equal(row.reason, 'shell-release-publish', argv);
     assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', argv);
+    assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', argv);
   }
-  // 既有 A67.5 的取证口径零改动（`--publish` 单跑仍是这条 reason）。
-  assert.equal(typeof projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --publish')), 'string');
-  assert.equal(readAudit(cwd).at(-1).detail.reason, 'node-script-high-risk-undecidable');
+  // 同一脚本的纯预演仍走白名单（证明硬拒只针对发布参数，不是把 release.mjs 一刀切）
+  assert.equal(projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --dry-run')), undefined);
+  assert.equal(readAudit(cwd).at(-1).detail.reason, 'release-dry-run-allowlisted');
 });
 
 check('A72.1 负向：无 flag / 未知 flag（--with-market）/ other/release.mjs / release.sh / 组合语句 → 全部拒绝', () => {
@@ -3312,8 +3315,6 @@ check('A72.1 负向：无 flag / 未知 flag（--with-market）/ other/release.m
     'node other/release.mjs --dry-run',
     // 扩展名变体：不是 release.mjs
     'node scripts/release.sh --dry-run',
-    // 组合语句：前半段放行分支必须 `continue`，后半段的真实发布仍要拒
-    'node scripts/release.mjs --dry-run && node scripts/release.mjs --publish',
   ];
   for (const command of cases) {
     assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', command);
@@ -3322,6 +3323,13 @@ check('A72.1 负向：无 flag / 未知 flag（--with-market）/ other/release.m
     assert.equal(row.kind, 'class1', command);
     assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', command);
   }
+  // 组合语句：前半段白名单必须 `continue`，后半段的真实发布仍被拒 —— v1.6.8 / REQ-079 后
+  // 它落**更强**的 release-publish（与相位无关的硬拒），不再是 class1 兜底。
+  const combo = 'node scripts/release.mjs --dry-run && node scripts/release.mjs --publish';
+  assert.equal(typeof projectOnly(shellExec('bash', cwd, combo)), 'string', combo);
+  const comboRow = readAudit(cwd).at(-1);
+  assert.equal(comboRow.event, 'guard_deny', combo);
+  assert.equal(comboRow.reason, 'shell-release-publish', combo);
 });
 
 check('A72.1：TEMP 下的同名 `release.mjs --dry-run` 仍拒绝（realpath 无含 .openfeel/ 的项目根）', () => {
@@ -3462,6 +3470,64 @@ check('A79.3：`node <脚本> --check` 与不带 `--check` 同结论（--check �
   const withoutCheck = readAudit(cwd).at(-1);
   assert.equal(withCheck.reason, withoutCheck.reason);
   assert.equal(withCheck.kind, withoutCheck.kind);
+});
+
+check('A79.5：`--bump <kind>` 白名单（值感知 + 先查 publish 集合 + 需 --dry-run/--confirm + realpath）', () => {
+  const cwd = releaseFixture('a79-release-bump');
+  const allowed = [
+    '--bump patch --confirm',
+    '--bump minor --reason 新增用户可见能力 --confirm',
+    '--bump=major --dry-run --skip-build --json',
+    '--bump patch --confirm --confirm-twice',
+  ];
+  for (const argv of allowed) {
+    assert.equal(projectOnly(shellExec('bash', cwd, `node scripts/release.mjs ${argv}`)), undefined, argv);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_shell_unresolved', argv);
+    assert.equal(row.kind, 'undecidable', argv);
+    assert.equal(row.detail?.reason, 'release-bump-allowlisted', argv);
+  }
+  // 拿不到 bump reason 的负例：缺 --confirm/--dry-run、非法 kind、未知参数、裸 --bump
+  const denied = [
+    '--bump patch',
+    '--bump 2.0.0 --confirm',
+    '--bump',
+    '--bump patch --with-market --confirm',
+  ];
+  for (const argv of denied) {
+    assert.equal(typeof projectOnly(shellExec('bash', cwd, `node scripts/release.mjs ${argv}`)), 'string', argv);
+    const row = readAudit(cwd).at(-1);
+    assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', argv);
+    assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', argv);
+  }
+  // strict 下白名单不降档：第 4 类照样拒（与 A72.1 同一语义）
+  const strict = guardWithShellGate('strict');
+  assert.equal(typeof strict(shellExec('bash', cwd, 'node scripts/release.mjs --bump patch --confirm')), 'string');
+});
+
+check('A79.4+：`--publish` 等发布参数**与相位无关**地拒绝（exec_running 下同样拒，npm run 形式同罪）', () => {
+  const cwd = project('a79-release-publish-exec', execFlow);
+  mkdirSync(join(cwd, 'scripts'), { recursive: true });
+  writeFileSync(join(cwd, 'scripts', 'release.mjs'), '#!/usr/bin/env node\n', 'utf8');
+  const commands = [
+    'node scripts/release.mjs --publish',
+    'node scripts/release.mjs --tag',
+    'node scripts/release.mjs --push',
+    'node scripts/release.mjs --commit-archive',
+    'node scripts/release.mjs --bump patch --confirm --publish',
+    'bash -c "node scripts/release.mjs --publish"',
+    // class4 盲放路径（npm run 未知脚本）同样要被挡住
+    'npm run release -- --publish',
+    'npm run release -- --push',
+  ];
+  for (const command of commands) {
+    assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_deny', command);
+    assert.equal(row.reason, 'shell-release-publish', command);
+  }
+  // 对照：同一相位下纯预演仍放行（证明是发布参数被拒，不是整条 release 通道被关）
+  assert.equal(projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --dry-run')), undefined);
 });
 
 check('A67.6（fix 3）：`.cmd` 正文按 cmd 语义分类（copy/move 只算目标；del/ren 全算；`>` 重定向算写）', () => {

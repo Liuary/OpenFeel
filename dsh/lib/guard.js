@@ -1531,6 +1531,21 @@ function isPlainSingleStatement(command) {
 }
 
 /**
+ * 命令替换探测（REQ-080-T4）：引号**内外**的 `$(` 与反引号。
+ *
+ * 为什么必须引号内外一律 fail-closed：bash 与 PowerShell 的**双引号内**同样会执行
+ * `$()` / 反引号（PowerShell 反引号是转义符，但拿不准就从严）。`node bin/openfeel.js
+ * flow status "$(rm -rf x)"` 的载体本身只读，但外层 `$()` 会先执行 —— 静默窄口只允许
+ * 「已证只读的载体」，带命令替换就不是纯载体，一律按第 4 类 warn + 落审计。
+ *
+ * @param {string} command
+ * @returns {boolean}
+ */
+function hasCommandSubstitution(command) {
+  return command.includes('`') || command.includes('$(');
+}
+
+/**
  * 把引号内容掩码成 `_` / 空格（用于 indirect 检测，避免提交信息等文本误杀）。
  * **保持长度不变**：调用方可以按同一 offset 回到原文取参数。
  * @param {string} text
@@ -4754,7 +4769,10 @@ export function createOpenFeelGuard(options = {}) {
         // ③ 唯一保留的静默窄口：**已证只读的 openfeel 载体**（`node <...>/bin/openfeel.js`
         //    / `npx openfeel` / 裸 `openfeel` 只读子命令），且整条命令必须是**单条语句**
         //    —— 否则 `rm -rf x && node bin/openfeel.js flow status` 会被顺带静默。
-        if (isPlainSingleStatement(command)) {
+        //    另加 fail-closed（REQ-080-T4）：出现 `$(` 或反引号（**引号内外一律**）→ 不静默。
+        //    bash/PowerShell 的双引号内同样执行命令替换，`node bin/openfeel.js flow status
+        //    "$(rm -rf x)"` 的载体只读但外层会真执行 —— 必须落 warn + 审计。
+        if (!hasCommandSubstitution(command) && isPlainSingleStatement(command)) {
           const carrier = inspectOpenFeelInvocation(command);
           if (carrier !== null && carrier.write === false) {
             recordDecision('allow', { reason: 'shell-no-write', paths });

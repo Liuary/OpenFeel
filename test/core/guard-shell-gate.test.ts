@@ -253,6 +253,26 @@ describe('第 4 类解释器脚本写特征（REQ-077 T2：堵审计盲区）', 
     // stderr 降噪仍在：未知工具没有写特征 → 不打扰人（但审计照落）。
     expect(stderrSpy).not.toHaveBeenCalled();
   });
+
+  it('命令替换 fail-closed（REQ-080-T4）：引号内 `$()` / 反引号里的只读载体不静默，仍落 warn 审计', () => {
+    // bash 与 PowerShell 的双引号内都会执行 `$()` / 反引号：载体只读 ≠ 整条命令只读。
+    for (const command of [
+      'node bin/openfeel.js flow status "$(rm -rf x)"',
+      'node bin/openfeel.js flow status `rm -rf x`',
+      'npx openfeel flow status "$(x)"',
+    ]) {
+      const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+      const before = auditLines(cwd).length;
+      expect(guard(shellExecution(cwd, command)), command).toBeUndefined();
+      const lines = auditLines(cwd);
+      expect(lines.length, command).toBe(before + 1);
+      const row = lines.at(-1)!;
+      expect(row.event, command).toBe('guard_shell_unresolved');
+      expect(row.decision, command).toBe('warn');
+      expect(row.kind, command).toBe('undecidable');
+      expect(row.reason, command).toBe('shell-undecidable');
+    }
+  });
 });
 
 describe('openfeel 写子命令判定（v1.6.8 / REQ-079 逃生口一）', () => {

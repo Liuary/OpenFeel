@@ -100,7 +100,10 @@ OpenFeel 采用「核心层 + 适配器层」架构（`claude/`、`kilo/`、`.op
     （`node <root>/bin/openfeel.js <只读子命令>` / `npx openfeel <只读子命令>`；裸
     `openfeel <只读子命令>` 本就由 `READONLY_PROGRAMS` 放行），且**整条命令必须是单条语句**
     —— 引号外出现 `;` `|` `&` `>` `<` 反引号 / 换行 / `$(` 一律不静默，否则
-    `rm -rf x && node bin/openfeel.js flow status` 会被顺带吞掉。
+    `rm -rf x && node bin/openfeel.js flow status` 会被顺带吞掉。**引号内的命令替换同样
+    不静默**：出现 `$(` 或反引号（引号内外一律）→ 按第 4 类 warn + 落审计（bash 与
+    PowerShell 的双引号内都会执行 `$()` / 反引号，`node bin/openfeel.js flow status
+    "$(rm -rf x)"` 的载体只读但外层会真执行）。
     **两个口径必须分开写、不许混用**：
     ① **live 审计口径**＝真实写入 `.openfeel/log/guard-audit.jsonl` 的行：恢复审计后
        undecidable warn 占比回到 ~50%（2026-12-12 实测 2640/5003 = **52.8%**；审计持续增长，

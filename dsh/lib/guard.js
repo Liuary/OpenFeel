@@ -1506,6 +1506,31 @@ function splitShellStatements(command) {
 }
 
 /**
+ * 「整条命令是一条普通语句」判定（REQ-080 T3 的静默前提）。
+ *
+ * 比 `splitShellStatements` 更严：后者不切**单** `|` / `&` / 重定向，会让
+ * `rm -rf x | node bin/openfeel.js flow status` 这类复合命令被静默窄口顺带放行。
+ * 这里把引号外的 `;` `|` `&` `>` `<` 反引号、换行、`$(` 一律视为复合/写入形态。
+ *
+ * @param {string} command
+ * @returns {boolean}
+ */
+function isPlainSingleStatement(command) {
+  let quote = null;
+  for (let index = 0; index < command.length; index += 1) {
+    const ch = command[index];
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '$' && command[index + 1] === '(') return false;
+    if (/[;|&<>`\n\r]/.test(ch)) return false;
+  }
+  return true;
+}
+
+/**
  * 把引号内容掩码成 `_` / 空格（用于 indirect 检测，避免提交信息等文本误杀）。
  * **保持长度不变**：调用方可以按同一 offset 回到原文取参数。
  * @param {string} text
@@ -2409,7 +2434,7 @@ function isOpenFeelWriteInvocation(args) {
  * @param {string} statement
  * @returns {string | null}
  */
-function matchOpenFeelWrite(statement) {
+function findOpenFeelWriteSnippet(statement) {
   const unquoted = unquoteProgramNames(statement);
   const masked = maskQuoted(unquoted);
   const snippet = truncateCommand(statement, 160) ?? 'openfeel';
@@ -2450,6 +2475,115 @@ function matchOpenFeelWrite(statement) {
     }
   }
   return null;
+}
+
+/**
+ * openfeel 调用参数的**三态**判定（REQ-080 T3）。
+ *
+ * `isOpenFeelWriteInvocation` 只有「写 / 非写」两态，「非写」里混着「已证只读」与
+ * 「陌生动词」。静默窄口只能在**已证只读**上开，所以这里把后两态拆开：
+ * - `write`：写子命令（上游 deny）；
+ * - `readonly`：动词/子命令命中只读白名单，或根本没有子命令（`--version` / 裸调用 = 帮助）；
+ * - `unknown`：动词不在任何表里 —— **不得静默**（视同写路径，保留审计）。
+ *
+ * @param {string[]} args `openfeel` 之后的 token（含 `|` 分隔）
+ * @returns {'write' | 'readonly' | 'unknown'}
+ */
+function inspectOpenFeelArgs(args) {
+  const value = args.filter((token) => token !== '' && token !== '|');
+  const verbIndex = value.findIndex((token) => !token.startsWith('-'));
+  // 没有子命令（`openfeel --version` / 裸调用）→ 只打印版本/帮助，没有写通道。
+  if (verbIndex === -1) return 'readonly';
+  if (isOpenFeelWriteInvocation(args)) return 'write';
+  const verb = value[verbIndex].toLowerCase();
+  const known = OPENFEEL_WRITE_VERBS.has(verb)
+    || OPENFEEL_WRITE_CAPABLE_VERBS.has(verb)
+    || OPENFEEL_READONLY_VERBS.has(verb);
+  return known ? 'readonly' : 'unknown';
+}
+
+/**
+ * 识别「openfeel 只读载体」语句（REQ-080 T3 的单一判定点）。
+ *
+ * 支持三种载体（与 `matchOpenFeelWrite` 的写检测同一批命令位置口径）：
+ * - `openfeel <只读子命令>`（裸程序名，含 `& "openfeel" …`）；
+ * - `npx openfeel <只读子命令>`；
+ * - `node <...>/bin/openfeel.js <只读子命令>`（node 不读正文 → 分类 undecidable）。
+ *
+ * 只认**命令位置**上的程序名：`Start-Process openfeel …` / `git commit -m "openfeel"` 不在内
+ * （前者由写检测 ③ 覆盖写类，后者是参数文本）。`unknown` 动词一律不算只读。
+ *
+ * @param {string} statement
+ * @returns {boolean}
+ */
+function hasReadonlyOpenFeelCarrier(statement) {
+  const tokens = tokenizeShell(unquoteProgramNames(statement));
+  /** 命令位置：段首 / `|` 之后 / `&` / `npx` 之后 / 环境赋值前缀之后。 */
+  const isProgramPosition = (index) => {
+    if (index === 0) return true;
+    const prev = tokens[index - 1];
+    return prev === '|'
+      || prev === '&'
+      || (typeof prev === 'string' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(prev))
+      || (typeof prev === 'string' && prev.toLowerCase() === 'npx');
+  };
+  /** 取 `start` 之后到下一个 `|` 之前的 token。 */
+  const argsAfter = (start) => {
+    const out = [];
+    for (let cursor = start; cursor < tokens.length && tokens[cursor] !== '|'; cursor += 1) out.push(tokens[cursor]);
+    return out;
+  };
+  for (let index = 0; index < tokens.length; index += 1) {
+    const name = commandNameOf(tokens[index]).toLowerCase();
+    if (!isProgramPosition(index)) continue;
+    if (/^openfeel(?:\.cmd|\.exe)?$/.test(name)) {
+      if (inspectOpenFeelArgs(argsAfter(index + 1)) === 'readonly') return true;
+      continue;
+    }
+    if (name === 'npx') {
+      const args = argsAfter(index + 1);
+      const programIndex = args.findIndex((token) => !token.startsWith('-'));
+      if (programIndex !== -1
+        && /^openfeel(?:\.cmd|\.exe)?$/.test(args[programIndex].toLowerCase())
+        && inspectOpenFeelArgs(args.slice(programIndex + 1)) === 'readonly') return true;
+      continue;
+    }
+    if (name === 'node') {
+      const script = tokens[index + 1];
+      if (typeof script === 'string'
+        && /bin[\\/]openfeel\.js$/i.test(script)
+        && inspectOpenFeelArgs(argsAfter(index + 2)) === 'readonly') return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 识别语句里的 openfeel 调用：`null` = 不是 openfeel 载体；`write:true` = 写子命令；
+ * `write:false` = **已证只读**载体（REQ-080 T3 唯一允许静默的对象）。
+ *
+ * @param {string} statement
+ * @returns {{ snippet: string, write: boolean } | null}
+ */
+function inspectOpenFeelInvocation(statement) {
+  const writeSnippet = findOpenFeelWriteSnippet(statement);
+  if (writeSnippet !== null) return { snippet: writeSnippet, write: true };
+  if (!hasReadonlyOpenFeelCarrier(statement)) return null;
+  return { snippet: truncateCommand(statement, 160) ?? 'openfeel', write: false };
+}
+
+/**
+ * 找到 shell 命令里的 openfeel 写调用（第 1 类），返回可读片段或 null。
+ *
+ * 写判定单点仍是 `findOpenFeelWriteSnippet`；本函数是它的 `write===true` 投影
+ * （REQ-080 T3：静默窄口也复用同一份载体扫描，不另立第二套识别）。
+ *
+ * @param {string} statement
+ * @returns {string | null}
+ */
+function matchOpenFeelWrite(statement) {
+  const invocation = inspectOpenFeelInvocation(statement);
+  return invocation !== null && invocation.write === true ? invocation.snippet : null;
 }
 
 /**
@@ -4176,14 +4310,16 @@ function inspectCommitBookkeeping(resolvedCwd, baseDir = resolvedCwd) {
 /**
  * 第 4 类（`undecidable`）里「看起来会写」的特征词（REQ-077 B3a）。
  *
- * 为什么要这份名单：本仓 `.openfeel/log/guard-audit.jsonl` 里 53% 的行是
- * `kind=undecidable` 的 `warn`（`Select-String` / `cd` / `node bin/openfeel.js` /
- * `git status` 这类纯读），而第 4 类**默认本来就是告警放行**——纯读也落一条
- * warn 只制造噪声，会把 `deny` 这条唯一硬信号淹没。B3a 起只有**命中写特征**
- * 的 undecidable 才落审计 + stderr；未命中的纯读只 `recordDecision('allow',
- * {reason:'shell-undecidable-silent'})`（进既有 guard-state 汇总，不新增文件/字段）。
+ * **REQ-080 口径（取代 B3a 的「纯读静默」）**：审计是安全账本，第 4 类一律落
+ * `guard_shell_unresolved`（warn）；降噪的唯一合法对象是**人可见的 stderr**。
+ * 因此本名单只回答「这条判不了的命令值不值得打扰用户」：
+ * - 命中 → 落审计 + 写 stderr；
+ * - 未命中 → 仍落审计，但**不写 stderr**（纯读形态不打扰人）。
  *
- * 保守原则：拿不准就**加**（多一条 warn 无伤），绝不把写类命令静默掉。
+ * 反面教训：B3a 曾用「未命中 → `recordDecision('allow',{reason:'shell-undecidable-silent'})
+ * 并提前 return`」吞掉整条审计，等于用删记录换指标，已由 REQ-080 撤销。
+ *
+ * 保守原则：拿不准就**加**（多一条 stderr 无伤），绝不把写类命令静默掉。
  * `deny` 与文件写入（write/edit）的审计与此无关，一条不少。
  */
 export const UNDECIDABLE_WRITE_HINTS = Object.freeze({
@@ -4344,8 +4480,9 @@ function hasInterpreterWriteHint(text) {
 /**
  * 判定一条**无法静态判定**的 shell 命令是否带写特征（REQ-077 B3a 的纯函数）。
  *
- * 只在 `undecidableShell` 的 warn 分支里使用：命中 → 保持「审计 + stderr」，
- * 未命中 → 静默放行（不落 audit）。测试钉死矩阵：只读命令（`Get-Content` /
+ * REQ-080 起职责**只剩一个**：决定第 4 类要不要写那行 stderr（打不打扰人）。
+ * 它**不**决定 allow/deny，也**不**决定是否落审计 —— 审计（`guard_shell_unresolved`）
+ * 对第 4 类无条件落盘，是安全账本。测试钉死矩阵：只读命令（`Get-Content` /
  * `Select-String` / `git status`）必须 false，`Remove-Item` / `rm -rf` / `> C:\x`
  * 必须 true。
  *
@@ -4607,20 +4744,33 @@ export function createOpenFeelGuard(options = {}) {
             `OpenFeel write guard: cannot statically resolve the write target of this shell command (${detail}). Under OPENFEEL_SHELL_GATE=strict class 4 is denied too: use write/edit, or spell the target as a literal path.`,
           );
         }
-        // REQ-077 B3a：第 4 类默认就是**告警放行**，纯读命令再落一条 warn 只是噪声
-        // （实测审计里 53% 是这类行）。只有命中写特征才保留审计 + stderr；纯读只
-        // 记一次 allow（进既有 guard-state 汇总出口），**不落 audit、不写 stderr**。
-        // 注意：`deny`（上面的 strict 分支）与本函数之外的写类 mutation 审计一条不少。
-        if (!hasWriteHint(command)) {
-          recordDecision('allow', { reason: 'shell-undecidable-silent', paths });
-          return undefined;
+        // REQ-080（取代 REQ-077 B3a 的「纯读静默」）：
+        // ① **审计与判定无条件** —— 第 4 类一律 `guard_shell_unresolved` + warn。
+        //    审计是唯一可对账的安全账本；「判不了」不能伪装成「没写」。B3a 用
+        //    `hasWriteHint=false` 提前 `recordDecision('allow')` 并 return，把这一类
+        //    的证据行整条吞掉（第 4 类审计盲区）。
+        // ② 降噪的唯一合法对象是**人可见的 stderr**：`hasWriteHint` 只决定「要不要
+        //    打扰用户」，不再决定 allow/deny，也不再决定是否落审计。
+        // ③ 唯一保留的静默窄口：**已证只读的 openfeel 载体**（`node <...>/bin/openfeel.js`
+        //    / `npx openfeel` / 裸 `openfeel` 只读子命令），且整条命令必须是**单条语句**
+        //    —— 否则 `rm -rf x && node bin/openfeel.js flow status` 会被顺带静默。
+        if (isPlainSingleStatement(command)) {
+          const carrier = inspectOpenFeelInvocation(command);
+          if (carrier !== null && carrier.write === false) {
+            recordDecision('allow', { reason: 'shell-no-write', paths });
+            return undefined;
+          }
         }
         recordShellAudit({ event: 'guard_shell_unresolved', decision: 'warn', reason, paths });
         recordDecision('warn', { reason, paths });
-        warnLine(
-          `[guard] OpenFeel 写入门禁：无法静态判定 shell 命令的写入目标（${detail}），已按默认策略告警放行（第 4 类只防误写、不防蓄意）。`,
-          `[guard] OpenFeel write guard: cannot statically resolve the shell write target (${detail}); allowed with a warning (class 4 guards mistakes, not intent).`,
-        );
+        // REQ-080：stderr 才是降噪对象 —— 只有带写特征（判不了但可能落盘）才打扰人；
+        // 纯读形态不写 stderr，但**审计行照旧落盘**（上一步无条件执行）。
+        if (hasWriteHint(command)) {
+          warnLine(
+            `[guard] OpenFeel 写入门禁：无法静态判定 shell 命令的写入目标（${detail}），已按默认策略告警放行（第 4 类只防误写、不防蓄意）。`,
+            `[guard] OpenFeel write guard: cannot statically resolve the shell write target (${detail}); allowed with a warning (class 4 guards mistakes, not intent).`,
+          );
+        }
         return undefined;
       };
 

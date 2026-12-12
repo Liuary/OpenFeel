@@ -68,7 +68,8 @@ OpenFeel 采用「核心层 + 适配器层」架构（`claude/`、`kilo/`、`.op
     带 `-x` 的 `clean` 还要求**审计 `log/guard-audit.jsonl` 与 `chore.json` 不存在**
     —— 这两类文件被 .gitignore 忽略，`ls-files` 看不见，但 `clean -fdx` 会删掉；
     `git commit` 不覆盖工作区，不受这条限制）；
-    ③ **产物豁免**（同上面的构建/测试产物表）；④ **无法判定** → 默认告警放行（审计 + stderr）。
+    ③ **产物豁免**（同上面的构建/测试产物表）；④ **无法判定** → 默认告警放行（**审计必落**；
+    stderr 仅命中写特征时写，见下条「第 4 类审计口径」）。
     **例外（v1.5.12 / op-002 纯书账）**：无上述四相位（`exec_running` / `review_passed` /
     `test_passed` / `archiving`）时，`git commit` 仅在
     **单条、直接、无重定向/`$()`/反引号**，且 `git status --porcelain -z` 的待提交路径**全部**落在
@@ -85,11 +86,31 @@ OpenFeel 采用「核心层 + 适配器层」架构（`claude/`、`kilo/`、`.op
     「确认只读」需要正面证据：命中只读白名单、已知构建/测试工具（`npx vitest` / `npm run build` /
     `cargo build` / `tsc -b` 仍放行），否则一律第 4 类 —— 包括 `npx <任意>`、`node <脚本>`、
     `python <脚本>`、不可解析的 `& $var`、`$()`/反引号命令替换；
-  - **第 4 类的书面口径**：默认 `warn`（审计 + stderr），要更严就设 `OPENFEEL_SHELL_GATE=strict`。
+  - **第 4 类的书面口径**：默认 `warn`（**审计必落**；stderr 只在命中写特征时写），要更严就设 `OPENFEEL_SHELL_GATE=strict`。
     **白名单（v1.5.14 / OF-05）**：`OPENFEEL_SHELL_ALLOW` 用 `||` 分隔**整条命令**（折叠空白后全等匹配，禁止子串），命中的第 4 类命令按 `shell-allowlisted` 放行（`strict` 下同样生效）；第 1/2 类 deny 永不接受白名单。
     **已知敞口**：第 4 类默认放行意味着「蓄意用未识别写法」仍能写盘（只是留痕）——
     典型是 `node <脚本>`、`npx <任意>`、`$()`/反引号里再嵌一层不透明执行；
     门禁的目标是让**默认路径**不静默 —— 需要硬保证时把宿主设成 `strict`（第 4 类也拒）；
+  - **第 4 类审计口径（v1.8.0 / REQ-080，**取代** REQ-077 B3a 的「纯读静默」）**：
+    **审计与判定无条件** —— 第 4 类一律落 `guard_shell_unresolved`（`decision=warn`、
+    `kind=undecidable`、`reason=shell-undecidable`）。审计是**安全账本**（唯一可对账证据），
+    不能拿「删记录」换指标。**降噪的唯一合法对象是 stderr**：`hasWriteHint(command)` 只回答
+    「要不要打扰用户」（有写特征 → 写一行 stderr；纯读形态 → 不打扰），**不再**决定
+    allow/deny，也**不再**决定是否落审计。唯一保留的静默窄口＝**已证只读的 openfeel 载体**
+    （`node <root>/bin/openfeel.js <只读子命令>` / `npx openfeel <只读子命令>`；裸
+    `openfeel <只读子命令>` 本就由 `READONLY_PROGRAMS` 放行），且**整条命令必须是单条语句**
+    —— 引号外出现 `;` `|` `&` `>` `<` 反引号 / 换行 / `$(` 一律不静默，否则
+    `rm -rf x && node bin/openfeel.js flow status` 会被顺带吞掉。
+    **两个口径必须分开写、不许混用**：
+    ① **live 审计口径**＝真实写入 `.openfeel/log/guard-audit.jsonl` 的行：恢复审计后
+       undecidable warn 占比回到 ~50%（2026-12-12 实测 2640/5003 = **52.8%**；审计持续增长，
+       小数随行数漂移，口径看方法不看小数）——这是**预期**，不是回退；被 B3a 静默的 1876 行
+       本来就是「判不了」的证据，不该消失。
+    ② **回放口径**＝对历史命令逐条重判（`hasWriteHint` 过滤，只描述「stderr 会打扰多少」）：
+       ~15%（同日实测 764/5003 = **15.3%**；REQ-077 在 4410 行时记录 14.0–14.1%）。
+       该口径**不能**用来证明审计没被吞。
+    REQ-077 文档里的「warn 占比 ≤15%」判据据此**作废**（已在
+    `.openfeel/plan/reqs/REQ-077.plan.md` 改标「已被 REQ-080 取代」），保留历史记录不删除。
   - **`OPENFEEL_SHELL_GATE` 三档**（缺省 = 「1/2 类拒 + 4 类告警」组合，不是单一开关）：`strict` 第 4 类也拒；
     `warn` 第 1/2/4 类全部降级为告警放行；`off` shell 完全不解析。**只影响 shell 分支**，文件工具不受影响；
     `warn`/`off` 的降级事实写进 `guard-state.json.shellGate` 与审计，可反查；

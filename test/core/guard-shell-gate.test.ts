@@ -1,15 +1,16 @@
 /**
- * 守卫 shell 第 4 类降噪单测（v1.8.0 / REQ-077 B3a + T2）
+ * 守卫 shell 第 4 类降噪单测（v1.8.0 / REQ-077 B3a + T2；REQ-080 改口径）
  *
- * 契约：
+ * 契约（REQ-080：**审计与判定无条件，降噪只作用于 stderr**）：
  * - `hasWriteHint` 矩阵：只读命令（`Get-Content` / `Select-String` / `git status`）→ false；
  *   写类（`Remove-Item` / `rm -rf` / `> C:\x`）→ true；
  * - **T2 解释器规则**：`python s.py` / `node root.mjs` / `node <...>-e` 等「执行脚本/内联代码」
- *   即使脚本内容不可见（undecidable）也算写特征 → 保留审计（堵 0 行审计盲区）；
+ *   即使脚本内容不可见（undecidable）也算写特征 → 保留 stderr（堵「脚本不可见就不打扰」盲区）；
  *   唯一例外 `node <...>/bin/openfeel.js`、`npx openfeel`、`node --check`；
- * - 真实 guard：undecidable 的**纯读**命令不产生 `guard_shell_unresolved` 审计行
- *   （`guard-audit.jsonl` 不存在或 0 行），也不写 stderr；
- * - undecidable 的**写特征**命令仍落 1 行 `guard_shell_unresolved`（warn）+ stderr；
+ * - 真实 guard：undecidable 的**纯读**命令**仍落 1 行** `guard_shell_unresolved`
+ *   （warn / kind=undecidable / reason=shell-undecidable）——审计是安全账本，一条不少；
+ *   只是**不写 stderr**（这才是 REQ-077「降噪」的合法对象；B3a 曾误把审计也吞掉）；
+ * - undecidable 的**写特征**命令落 1 行同款审计 + stderr；
  * - `strict` 下第 4 类仍 deny，且 deny 审计照旧落盘（一条都不能少）。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -131,7 +132,7 @@ describe('hasWriteHint（REQ-077 B3a 矩阵）', () => {
   });
 });
 
-describe('guard 第 4 类：纯读静默 / 写特征仍告警（REQ-077 B3a）', () => {
+describe('guard 第 4 类：审计无条件 / 只有 stderr 降噪（REQ-080）', () => {
   let cwd: string;
   let stderrSpy: ReturnType<typeof vi.spyOn>;
 
@@ -145,12 +146,20 @@ describe('guard 第 4 类：纯读静默 / 写特征仍告警（REQ-077 B3a）',
     rmSync(cwd, { recursive: true, force: true });
   });
 
-  it('undecidable 纯读命令：不落 guard_shell_unresolved、不写 stderr', () => {
+  it('undecidable 纯读命令：仍落 1 行 guard_shell_unresolved（warn）、不写 stderr', () => {
     const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
-    // `gh pr list` / `foreach (...)`：分类 undecidable 且无写特征（gh / foreach 都是纯读形态）
+    // `gh pr list` / `foreach (...)`：分类 undecidable 且无写特征（gh / foreach 都是纯读形态）。
+    // REQ-080：审计**无条件**落盘（2 条命令 → 2 行），静默只作用于 stderr。
     expect(guard(shellExecution(cwd, 'gh pr list'))).toBeUndefined();
     expect(guard(shellExecution(cwd, 'foreach ($i in 1) { }'))).toBeUndefined();
-    expect(auditLines(cwd)).toHaveLength(0);
+    const lines = auditLines(cwd);
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.event).toBe('guard_shell_unresolved');
+      expect(line.decision).toBe('warn');
+      expect(line.kind).toBe('undecidable');
+      expect(line.reason).toBe('shell-undecidable');
+    }
     expect(stderrSpy).not.toHaveBeenCalled();
   });
 
@@ -228,6 +237,20 @@ describe('第 4 类解释器脚本写特征（REQ-077 T2：堵审计盲区）', 
     const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
     expect(guard(shellExecution(cwd, 'node bin/openfeel.js flow status'))).toBeUndefined();
     expect(auditLines(cwd)).toHaveLength(0);
+    expect(stderrSpy).not.toHaveBeenCalled();
+  });
+
+  it('单语句限定（REQ-080 T3）：复合命令里的只读载体不被窄口静默，仍落 warn 审计', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    // 管道前半是未知工具（分类 undecidable），后半是「已证只读」的 openfeel 载体：
+    // 若窄口只看载体、不看整条命令是否单语句，整条复合命令会被顺带静默（0 行审计）。
+    expect(guard(shellExecution(cwd, 'totally-unknown-tool x | node bin/openfeel.js flow status'))).toBeUndefined();
+    const lines = auditLines(cwd);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].event).toBe('guard_shell_unresolved');
+    expect(lines[0].decision).toBe('warn');
+    expect(lines[0].kind).toBe('undecidable');
+    // stderr 降噪仍在：未知工具没有写特征 → 不打扰人（但审计照落）。
     expect(stderrSpy).not.toHaveBeenCalled();
   });
 });

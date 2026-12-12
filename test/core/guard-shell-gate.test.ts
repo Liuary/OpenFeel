@@ -236,6 +236,8 @@ describe('第 4 类解释器脚本写特征（REQ-077 T2：堵审计盲区）', 
   it('例外：node bin/openfeel.js flow status 静默 allow、0 行审计（不因 T2 变 warn）', () => {
     const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
     expect(guard(shellExecution(cwd, 'node bin/openfeel.js flow status'))).toBeUndefined();
+    // 二层只读子命令（plan stage list）同样走窄口：不得因 T4/T5 的 fail-closed 误伤。
+    expect(guard(shellExecution(cwd, 'node bin/openfeel.js plan stage list --json'))).toBeUndefined();
     expect(auditLines(cwd)).toHaveLength(0);
     expect(stderrSpy).not.toHaveBeenCalled();
   });
@@ -254,12 +256,15 @@ describe('第 4 类解释器脚本写特征（REQ-077 T2：堵审计盲区）', 
     expect(stderrSpy).not.toHaveBeenCalled();
   });
 
-  it('命令替换 fail-closed（REQ-080-T4）：引号内 `$()` / 反引号里的只读载体不静默，仍落 warn 审计', () => {
+  it('命令替换 fail-closed（REQ-080-T4/T5）：引号内 `$()` / 反引号 / PS `@()` 里的只读载体不静默，仍落 warn 审计', () => {
     // bash 与 PowerShell 的双引号内都会执行 `$()` / 反引号：载体只读 ≠ 整条命令只读。
     for (const command of [
       'node bin/openfeel.js flow status "$(rm -rf x)"',
       'node bin/openfeel.js flow status `rm -rf x`',
       'npx openfeel flow status "$(x)"',
+      // PowerShell `@(...)` 子表达式数组同样真执行（PS 7.6.11 实测 `@(1+1)` → 2）；
+      // `$[1+1]` 在 PS7 是字面量，刻意不为它加判据（不过度收紧）。
+      'node bin/openfeel.js flow status @(rm -rf x)',
     ]) {
       const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
       const before = auditLines(cwd).length;

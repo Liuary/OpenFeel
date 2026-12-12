@@ -1531,18 +1531,21 @@ function isPlainSingleStatement(command) {
 }
 
 /**
- * 命令替换探测（REQ-080-T4）：引号**内外**的 `$(` 与反引号。
+ * 命令替换 / 子表达式探测（REQ-080-T4/T5）：引号**内外**的 `$(`、反引号与 PowerShell `@(`。
  *
  * 为什么必须引号内外一律 fail-closed：bash 与 PowerShell 的**双引号内**同样会执行
  * `$()` / 反引号（PowerShell 反引号是转义符，但拿不准就从严）。`node bin/openfeel.js
  * flow status "$(rm -rf x)"` 的载体本身只读，但外层 `$()` 会先执行 —— 静默窄口只允许
  * 「已证只读的载体」，带命令替换就不是纯载体，一律按第 4 类 warn + 落审计。
+ * PowerShell 的 `@(...)` 子表达式数组同样会**真执行**（PS 7.6.11 实测 `@(1+1)` → 2），
+ * `node bin/openfeel.js flow status @(rm -rf x)` 是同一形态，因此一并 fail-closed。
+ * 反例（**不**加判据，避免过度收紧）：`$[1+1]` 在 PS7 是字面量、不执行。
  *
  * @param {string} command
  * @returns {boolean}
  */
 function hasCommandSubstitution(command) {
-  return command.includes('`') || command.includes('$(');
+  return command.includes('`') || command.includes('$(') || command.includes('@(');
 }
 
 /**

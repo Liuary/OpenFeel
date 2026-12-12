@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-12T07:06:52.229Z",
-    "revision": 2787,
+    "updated": "2026-12-12T16:18:35.097Z",
+    "revision": 2809,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -61,282 +61,52 @@
       "v1.6.6",
       "v1.6.7"
     ],
-    "last_req_seq": 78
+    "last_req_seq": 80
   },
   "pipeline": {
-    "phase": "active",
+    "phase": "done",
     "current": {
-      "stage": "",
+      "stage": "v1.6.8-stage-141",
       "op": ""
     },
     "retry": 0
   },
-  "stages": {},
+  "stages": {
+    "v1.6.8-stage-141": {
+      "name": "v1.6.8-stage-141",
+      "phase": "done",
+      "status": "done",
+      "deps": [],
+      "ops": {},
+      "workflow_mode": "full",
+      "requirements": [
+        {
+          "id": "REQ-079",
+          "order": 0
+        },
+        {
+          "id": "REQ-080",
+          "order": 1
+        }
+      ],
+      "stats": {
+        "start_time": "2026-12-12T09:46:46.823Z",
+        "end_time": "2026-12-12T16:18:35.076Z",
+        "duration_ms": 23508253
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "test",
+        "by": "Liuary",
+        "at": "2026-12-12T16:18:31.440Z",
+        "note": "v1.6.8 收口：guard 与真实写路径对齐（openfeel 写子命令判定、--check 语义、发布白名单与发布参数硬拒、requiresCli 校验），并修回 B3 引入的 guard 第 4 类回归 + 关闭两个静默洞。全量 2846 绿、dsh guard 203/203。",
+        "evidence": "npx vitest run --maxWorkers=4 → 0（115 files / 2846 tests）；node dsh/test/guard.js → 0（203/203）；node bin/openfeel.js lint i18n → 0（1384 键）；五处版本一致 1.6.8（root / dsh / lock 顶层 / lock packages[\"\"] / requiresCli>=1.6.8）；CHANGELOG 顶部 `## [1.6.8] - 2026-12-13`；提交 737961b4、454e6e7f（REQ-079）、eea13085、6aad1911、6f2093a8（REQ-080）、8ef8bbfe（发布）；两需求独立复核 PASS",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    }
+  },
   "reviews": [],
   "log": [
-    {
-      "time": "2026-11-24T15:08:28.195Z",
-      "agent": "cli",
-      "action": "requirement_claim",
-      "detail": {
-        "id": "REQ-067",
-        "owner": "Liuary"
-      }
-    },
-    {
-      "time": "2026-11-24T15:08:52.182Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-061",
-        "from": "draft",
-        "to": "scheduled"
-      }
-    },
-    {
-      "time": "2026-11-24T15:08:55.188Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-062",
-        "from": "draft",
-        "to": "scheduled"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:05.165Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-063",
-        "from": "draft",
-        "to": "scheduled"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:11.959Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-064",
-        "from": "draft",
-        "to": "scheduled"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:16.793Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-065",
-        "from": "draft",
-        "to": "scheduled"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:21.464Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-066",
-        "from": "draft",
-        "to": "scheduled"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:24.087Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-067",
-        "from": "draft",
-        "to": "scheduled"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:32.159Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-061",
-        "from": "scheduled",
-        "to": "in_progress"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:36.868Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-062",
-        "from": "scheduled",
-        "to": "in_progress"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:39.288Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-063",
-        "from": "scheduled",
-        "to": "in_progress"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:42.824Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-064",
-        "from": "scheduled",
-        "to": "in_progress"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:47.036Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-065",
-        "from": "scheduled",
-        "to": "in_progress"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:51.885Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-066",
-        "from": "scheduled",
-        "to": "in_progress"
-      }
-    },
-    {
-      "time": "2026-11-24T15:09:54.097Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-067",
-        "from": "scheduled",
-        "to": "in_progress"
-      }
-    },
-    {
-      "time": "2026-11-24T18:01:49.641Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-061",
-        "from": "in_progress",
-        "to": "review_pending"
-      }
-    },
-    {
-      "time": "2026-11-24T18:01:51.217Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-062",
-        "from": "in_progress",
-        "to": "review_pending"
-      }
-    },
-    {
-      "time": "2026-11-24T18:01:56.020Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-063",
-        "from": "in_progress",
-        "to": "review_pending"
-      }
-    },
-    {
-      "time": "2026-11-24T18:01:58.873Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-064",
-        "from": "in_progress",
-        "to": "review_pending"
-      }
-    },
-    {
-      "time": "2026-11-24T18:02:00.784Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-065",
-        "from": "in_progress",
-        "to": "review_pending"
-      }
-    },
-    {
-      "time": "2026-11-24T18:02:02.976Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-066",
-        "from": "in_progress",
-        "to": "review_pending"
-      }
-    },
-    {
-      "time": "2026-11-24T18:02:08.596Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-067",
-        "from": "in_progress",
-        "to": "review_pending"
-      }
-    },
-    {
-      "time": "2026-11-24T18:10:08.180Z",
-      "agent": "cli",
-      "action": "requirement_review",
-      "detail": {
-        "id": "REQ-061",
-        "result": "pass",
-        "by": "code-reviewer-v17",
-        "independent": true
-      }
-    },
-    {
-      "time": "2026-11-24T18:10:10.144Z",
-      "agent": "cli",
-      "action": "requirement_review",
-      "detail": {
-        "id": "REQ-062",
-        "result": "pass",
-        "by": "code-reviewer-v17",
-        "independent": true
-      }
-    },
-    {
-      "time": "2026-11-24T18:10:12.818Z",
-      "agent": "cli",
-      "action": "requirement_review",
-      "detail": {
-        "id": "REQ-063",
-        "result": "pass",
-        "by": "code-reviewer-v17",
-        "independent": true
-      }
-    },
-    {
-      "time": "2026-11-24T18:10:16.378Z",
-      "agent": "cli",
-      "action": "requirement_review",
-      "detail": {
-        "id": "REQ-064",
-        "result": "pass",
-        "by": "code-reviewer-v17",
-        "independent": true
-      }
-    },
     {
       "time": "2026-11-24T18:10:24.767Z",
       "agent": "cli",
@@ -2045,6 +1815,391 @@
         "log": 11,
         "requirements": 1
       }
+    },
+    {
+      "time": "2026-12-12T09:25:49.355Z",
+      "agent": "cli",
+      "action": "register_stage",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "deps": []
+      }
+    },
+    {
+      "time": "2026-12-12T09:30:47.197Z",
+      "agent": "cli",
+      "action": "requirement_add",
+      "detail": {
+        "id": "REQ-079",
+        "title": "guard 与写路径口径统一：两个反向逃生口 + release bump 可执行化 + requiresCli 校验"
+      }
+    },
+    {
+      "time": "2026-12-12T09:30:47.198Z",
+      "agent": "cli",
+      "action": "requirement_link",
+      "detail": {
+        "stage": "v1.6.8-stage-141",
+        "requirementId": "REQ-079",
+        "action": "link"
+      }
+    },
+    {
+      "time": "2026-12-12T09:46:45.348Z",
+      "agent": "cli",
+      "action": "requirement_claim",
+      "detail": {
+        "id": "REQ-079",
+        "owner": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-12T09:46:46.817Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "plan_pending",
+        "to": "plan_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "time": "2026-12-12T09:46:46.836Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "plan_passed",
+        "to": "scheme_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T09:46:46.852Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "scheme_pending",
+        "to": "scheme_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T09:46:46.872Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "scheme_passed",
+        "to": "exec_running",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T10:30:23.210Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-079",
+        "result": "pass",
+        "by": "reviewer-guard-paths",
+        "independent": true
+      }
+    },
+    {
+      "time": "2026-12-12T10:30:25.913Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-079",
+        "result": "pass",
+        "kind": "test",
+        "by": "reviewer-guard-paths"
+      }
+    },
+    {
+      "time": "2026-12-12T10:30:29.044Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-079",
+        "from": "draft",
+        "to": "scheduled"
+      }
+    },
+    {
+      "time": "2026-12-12T10:30:29.045Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-079",
+        "from": "scheduled",
+        "to": "in_progress"
+      }
+    },
+    {
+      "time": "2026-12-12T10:30:29.045Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-079",
+        "result": "pass",
+        "by": "Liuary",
+        "independent": false
+      }
+    },
+    {
+      "time": "2026-12-12T10:30:29.045Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-079",
+        "result": "pass",
+        "kind": "manual",
+        "by": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-12T10:30:29.045Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-079",
+        "from": "in_progress",
+        "to": "review_pending"
+      }
+    },
+    {
+      "time": "2026-12-12T10:30:29.046Z",
+      "agent": "cli",
+      "action": "requirement_plan_unstamped",
+      "detail": {
+        "id": "REQ-079",
+        "from": "review_pending",
+        "to": "done",
+        "plan_unstamped": true
+      }
+    },
+    {
+      "time": "2026-12-12T10:30:29.046Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-079",
+        "from": "review_pending",
+        "to": "done"
+      }
+    },
+    {
+      "time": "2026-12-12T15:26:13.336Z",
+      "agent": "cli",
+      "action": "requirement_add",
+      "detail": {
+        "id": "REQ-080",
+        "title": "修 B3 回归：guard 第 4 类 5 条断言失败（降噪不得改判 allow）+ dsh guard 套件纳入守护"
+      }
+    },
+    {
+      "time": "2026-12-12T15:26:13.336Z",
+      "agent": "cli",
+      "action": "requirement_link",
+      "detail": {
+        "stage": "v1.6.8-stage-141",
+        "requirementId": "REQ-080",
+        "action": "link"
+      }
+    },
+    {
+      "time": "2026-12-12T15:26:22.469Z",
+      "agent": "cli",
+      "action": "requirement_claim",
+      "detail": {
+        "id": "REQ-080",
+        "owner": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-12T16:14:29.930Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-080",
+        "result": "pass",
+        "by": "reviewer-guard-fix",
+        "independent": true
+      }
+    },
+    {
+      "time": "2026-12-12T16:14:32.257Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-080",
+        "result": "pass",
+        "kind": "test",
+        "by": "reviewer-guard-fix"
+      }
+    },
+    {
+      "time": "2026-12-12T16:14:36.126Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-080",
+        "from": "draft",
+        "to": "scheduled"
+      }
+    },
+    {
+      "time": "2026-12-12T16:14:36.127Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-080",
+        "from": "scheduled",
+        "to": "in_progress"
+      }
+    },
+    {
+      "time": "2026-12-12T16:14:36.127Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-080",
+        "result": "pass",
+        "by": "Liuary",
+        "independent": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:14:36.127Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-080",
+        "result": "pass",
+        "kind": "manual",
+        "by": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-12T16:14:36.127Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-080",
+        "from": "in_progress",
+        "to": "review_pending"
+      }
+    },
+    {
+      "time": "2026-12-12T16:14:36.127Z",
+      "agent": "cli",
+      "action": "requirement_plan_unstamped",
+      "detail": {
+        "id": "REQ-080",
+        "from": "review_pending",
+        "to": "done",
+        "plan_unstamped": true
+      }
+    },
+    {
+      "time": "2026-12-12T16:14:36.127Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-080",
+        "from": "review_pending",
+        "to": "done"
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:20.536Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "exec_running",
+        "to": "review_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:20.556Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "review_pending",
+        "to": "review_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:27.385Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "review_passed",
+        "to": "test_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:27.402Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "test_pending",
+        "to": "test_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:27.418Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "test_passed",
+        "to": "archiving",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:31.440Z",
+      "agent": "cli",
+      "action": "stage_verification",
+      "detail": {
+        "stage": "v1.6.8-stage-141",
+        "result": "pass",
+        "kind": "test",
+        "by": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-12T16:18:35.071Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-141",
+        "from": "archiving",
+        "to": "done",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
     }
   ],
   "requirements": [
@@ -2266,6 +2421,62 @@
       "body_path": ".openfeel/requirements/REQ-017.md",
       "owner": "Liuary",
       "claimed_at": "2026-10-31T10:24:48.059Z"
+    },
+    {
+      "id": "REQ-079",
+      "title": "guard 与写路径口径统一：两个反向逃生口 + release bump 可执行化 + requiresCli 校验",
+      "status": "done",
+      "created_at": "2026-12-12T09:30:47.197Z",
+      "updated_at": "2026-12-12T10:30:29.046Z",
+      "target_version": "v1.6.8",
+      "priority": "P0",
+      "body_path": ".openfeel/requirements/REQ-079.md",
+      "owner": "Liuary",
+      "claimed_at": "2026-12-12T09:46:45.348Z",
+      "review": {
+        "result": "pass",
+        "by": "Liuary",
+        "at": "2026-12-12T10:30:29.045Z",
+        "note": "REQ-079 完成：guard 两个反向逃生口关闭（openfeel 写子命令判定、--check 读正文）、发布路径统一为项目根绑定的白名单、requiresCli 补齐写入与校验、发布参数 8 相位硬拒、文档口径收口。提交 737961b4 / 454e6e7f，2843 全量绿。",
+        "independent": false,
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "manual",
+        "by": "Liuary",
+        "at": "2026-12-12T10:30:29.045Z",
+        "note": "REQ-079 完成：guard 两个反向逃生口关闭（openfeel 写子命令判定、--check 读正文）、发布路径统一为项目根绑定的白名单、requiresCli 补齐写入与校验、发布参数 8 相位硬拒、文档口径收口。提交 737961b4 / 454e6e7f，2843 全量绿。",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "id": "REQ-080",
+      "title": "修 B3 回归：guard 第 4 类 5 条断言失败（降噪不得改判 allow）+ dsh guard 套件纳入守护",
+      "status": "done",
+      "created_at": "2026-12-12T15:26:13.336Z",
+      "updated_at": "2026-12-12T16:14:36.127Z",
+      "target_version": "v1.6.8",
+      "priority": "P0",
+      "body_path": ".openfeel/requirements/REQ-080.md",
+      "owner": "Liuary",
+      "claimed_at": "2026-12-12T15:26:22.469Z",
+      "review": {
+        "result": "pass",
+        "by": "Liuary",
+        "at": "2026-12-12T16:14:36.127Z",
+        "note": "REQ-080 完成：修 B3 回归（guard 第 4 类 5 条断言恢复 203/203）+ 关闭引号内 $()/反引号与 PS @() 两个静默洞 + dsh guard 套件纳入 vitest 守护 + 降噪口径改为 stderr。提交 eea13085 / 6aad1911 / 6f2093a8，2846 全量绿。",
+        "independent": false,
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "manual",
+        "by": "Liuary",
+        "at": "2026-12-12T16:14:36.127Z",
+        "note": "REQ-080 完成：修 B3 回归（guard 第 4 类 5 条断言恢复 203/203）+ 关闭引号内 $()/反引号与 PS @() 两个静默洞 + dsh guard 套件纳入 vitest 守护 + 降噪口径改为 stderr。提交 eea13085 / 6aad1911 / 6f2093a8，2846 全量绿。",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
     }
   ]
 }

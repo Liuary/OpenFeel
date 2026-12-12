@@ -2,63 +2,63 @@
   "agents": {
     "openfeel-executor": {
       "agentName": "openfeel-executor",
-      "totalRuns": 85,
-      "successfulRuns": 85,
+      "totalRuns": 86,
+      "successfulRuns": 86,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 642911802,
-      "avgDurationMs": 7563668,
-      "durationSamples": 85
+      "totalDurationMs": 666405479,
+      "avgDurationMs": 7748901,
+      "durationSamples": 86
     },
     "openfeel-reviewer": {
       "agentName": "openfeel-reviewer",
-      "totalRuns": 96,
-      "successfulRuns": 96,
+      "totalRuns": 97,
+      "successfulRuns": 97,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 16649165,
-      "avgDurationMs": 173429,
-      "durationSamples": 96
+      "totalDurationMs": 16649183,
+      "avgDurationMs": 171641,
+      "durationSamples": 97
     },
     "openfeel-feel-tester": {
       "agentName": "openfeel-feel-tester",
-      "totalRuns": 19,
-      "successfulRuns": 19,
+      "totalRuns": 20,
+      "successfulRuns": 20,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 7100505,
-      "avgDurationMs": 373711,
-      "durationSamples": 19
+      "totalDurationMs": 7100519,
+      "avgDurationMs": 355026,
+      "durationSamples": 20
     },
     "openfeel-archiver": {
       "agentName": "openfeel-archiver",
-      "totalRuns": 66,
-      "successfulRuns": 66,
+      "totalRuns": 67,
+      "successfulRuns": 67,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 8133863,
-      "avgDurationMs": 123240,
-      "durationSamples": 66
+      "totalDurationMs": 8145674,
+      "avgDurationMs": 121577,
+      "durationSamples": 67
     },
     "openfeel-planner": {
       "agentName": "openfeel-planner",
-      "totalRuns": 153,
-      "successfulRuns": 153,
+      "totalRuns": 154,
+      "successfulRuns": 154,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 264915859,
-      "avgDurationMs": 1731476,
-      "durationSamples": 153
+      "totalDurationMs": 266173333,
+      "avgDurationMs": 1728398,
+      "durationSamples": 154
     },
     "openfeel-schemer": {
       "agentName": "openfeel-schemer",
-      "totalRuns": 39,
-      "successfulRuns": 39,
+      "totalRuns": 40,
+      "successfulRuns": 40,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 15288272,
-      "avgDurationMs": 392007,
-      "durationSamples": 39
+      "totalDurationMs": 15288288,
+      "avgDurationMs": 382207,
+      "durationSamples": 40
     }
   }
 }

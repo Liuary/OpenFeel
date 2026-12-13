@@ -3661,7 +3661,48 @@ check('A81.5：strict 档下重定向版本仍拒（白名单不是降档开关�
   const cwd = releaseFixture('a81-strict');
   const strict = guardWithShellGate('strict');
   assert.equal(typeof strict(shellExec('bash', cwd, 'node scripts/release.mjs --dry-run 2>&1')), 'string');
-  assert.equal(readAudit(cwd).at(-1).kind, 'undecidable');
+ assert.equal(readAudit(cwd).at(-1).kind, 'undecidable');
+});
+
+// ── v1.6.9 / REQ-081-F1：分组符 / 命令替换包装不能让发布参数绕过 ──────────────
+
+/** 包装形态下的 `--publish` 必须仍是第 1 类 release-publish（不是 class1 兜底、更不是放行）。 */
+function assertGroupedPublishDenied(fixtureName, command) {
+  const cwd = releaseFixture(fixtureName);
+  assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', command);
+  const row = readAudit(cwd).at(-1);
+  assert.equal(row.event, 'guard_deny', command);
+  assert.equal(row.decision, 'deny', command);
+  assert.equal(row.kind, 'release-publish', command);
+  assert.equal(row.reason, 'shell-release-publish', command);
+  assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', command);
+  assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', command);
+}
+
+for (const [suffix, command] of [
+  ['paren', '(node scripts/release.mjs --publish)'],
+  ['subst', '$(node scripts/release.mjs --publish)'],
+  ['backtick', '`node scripts/release.mjs --publish`'],
+]) {
+  check(`A81.6 ${suffix}：分组符 / 命令替换 / 反引号包裹的 \`--publish\` 仍 deny（归一化后再判定）`, () => {
+    assertGroupedPublishDenied(`a81-grouped-${suffix}`, command);
+  });
+}
+
+check('A81.7：同句含 `node <脚本>` 时非命令位 `node -e` 不再零审计放行（落 1 行 warn）', () => {
+  const cwd = releaseFixture('a81-noncommand-inline');
+  const command = 'node scripts/release.mjs --dry-run 2>&1 | node -e "1" --publish';
+  assert.equal(projectOnly(shellExec('bash', cwd, command)), undefined);
+  const rows = readAudit(cwd);
+  assert.equal(rows.length, 1, '必须落 1 行审计（不得零审计放行）');
+  const row = rows.at(-1);
+  assert.equal(row.event, 'guard_shell_unresolved');
+  assert.equal(row.decision, 'warn');
+  assert.equal(row.kind, 'undecidable');
+  assert.equal(row.reason, 'shell-undecidable');
+  // 反向：单独一条只读内联仍是 readonly-interpreter（不误伤日常诊断、不新增审计）
+  assert.equal(projectOnly(shellExec('bash', cwd, 'node -e "console.log(1)"')), undefined);
+  assert.equal(readAudit(cwd).length, rows.length, '只读内联仍零审计');
 });
 
 check('A67.6（fix 3）：`.cmd` 正文按 cmd 语义分类（copy/move 只算目标；del/ren 全算；`>` 重定向算写）', () => {

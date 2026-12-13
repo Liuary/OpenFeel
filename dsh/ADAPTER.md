@@ -343,11 +343,13 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
   - 输入重定向：`--dry-run < input.txt`（改变脚本 stdin 来源，保持 fail-closed）；
   - 单 `&` 后台符：`--dry-run & rm -rf y`（`splitShellStatements` 不切单 `&`，放行会让 `rm` 被整条吞掉）；
   - 非只读管道尾：`| tee log.txt` / `| jq .` / `| sort -o out.txt` / `| ForEach-Object { … }`；
-  - 包进 `$(...)` / 反引号 / `@(...)`：命令替换会真执行内层命令，`hasCommandSubstitution` 已 fail-closed；
+  - 包进 `$(...)` / 反引号 / `@(...)`：**白名单**不放行（命令替换会真执行内层命令，`hasCommandSubstitution` 已 fail-closed）—— 但发布参数的硬拒不因此失效，见下方「发布参数检测同步加固」；
   - 包进 `bash -c` / `node -e` 等间接执行形态：第 1 类硬拒，不受白名单影响。
 - **发布参数检测同步加固（只收紧，不可分割）**：`--publish` / `--tag` / `--push` / `--commit-archive` 改为**逐管道段**扫描 —— `node scripts/release.mjs --dry-run 2>&1 | node scripts/release.mjs --publish` 现在 deny（旧实现只看 `tokens[0]`，管道后半段的 `--publish` 会被 `|` 截断吞掉）；`--publish 2>&1` / `2>&1 --publish` / `node 2>&1 scripts/release.mjs --publish` / `npm 2>&1 run release -- --push` 同样 deny（重定向 token 不再盾住检测）。
+- **分组符 / 命令替换包装同样 deny（REQ-081-F1，与实现对齐）**：判定前先做**归一化** —— 命令位去前导 `(` / `{` / `!` / `$(` / `@(`（可叠多层），argv 去尾随 `)` / `}` / `;` / 反引号，再按原规则匹配；`(node scripts/release.mjs --publish)`、`$(node scripts/release.mjs --publish)`、`` `node scripts/release.mjs --publish` ``、`{ node scripts/release.mjs --publish }` 全部 `release-publish` deny（旧实现里它们都 allow）。归一化只作用在**判定视角**，不改写命令、不展开变量、不放宽 `--publish` 之外的任何参数。
+- **非命令位内联解释器不再零审计（REQ-081-F1）**：`node scripts/release.mjs --dry-run 2>&1 | node -e "1" --publish` 以前被 `matchInlineInterpreter` 当「只读内联」**零审计放行**（整条语句的 argv 被吞掉）；现在同一语句已解析出 `node <脚本>` 载体时改落 1 行 `guard_shell_unresolved`（warn / kind=undecidable）。单独的 `node -e "console.log(1)"` 仍是 `readonly-interpreter`、零审计（日常诊断不受影响）。
 - **代价（自觉让步，公开）**：非只读管道尾在本次是「**不放行**」而不是「拒绝」—— 它回落正文分类，在 exec 相位仍可能因正文 whole-tree 被放行；彻底收口（管道尾逐段 `analyzeShellStatement`）须单列 REQ。相对改动前「allowlist 的 `continue` 直接把管道尾整条跳过」，这是收紧。
-- **兼容性**：不改 shellGate 默认档（`dsh/cordis.patch.yml` 保持注释）、不新增工具/子命令、`dsh/test/guard.js` 既有 203 条断言零改动（新增 A81.1—A81.5 五条 → 实测 208/208）。`dsh/lib/guard.js` 的改动需**重启宿主**才对运行中的 guard 生效。
+- **兼容性**：不改 shellGate 默认档（`dsh/cordis.patch.yml` 保持注释）、不新增工具/子命令、`dsh/test/guard.js` 既有 203 条断言零改动（新增 A81.1—A81.7 共 9 条 → 实测 212/212）。`dsh/lib/guard.js` 的改动需**重启宿主**才对运行中的 guard 生效。
 
 ## 目录
 

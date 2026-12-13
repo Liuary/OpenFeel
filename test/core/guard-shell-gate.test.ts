@@ -478,4 +478,33 @@ describe('release 白名单：重定向 / 管道（v1.6.9 / REQ-081）', () => {
       expect(row.detail?.reason, command).not.toBe('release-bump-allowlisted');
     }
   });
+
+  it('分组符 / 命令替换 / 反引号包裹的 `--publish` 仍 deny（REQ-081-F1 归一化）', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      '(node scripts/release.mjs --publish)',
+      '$(node scripts/release.mjs --publish)',
+      '`node scripts/release.mjs --publish`',
+    ]) {
+      expect(typeof guard(shellExecution(cwd, command)), command).toBe('string');
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.decision, command).toBe('deny');
+      expect(row.kind, command).toBe('release-publish');
+      expect(row.reason, command).toBe('shell-release-publish');
+    }
+  });
+
+  it('同句含 `node <脚本>` 时非命令位 `node -e` 不再零审计放行（REQ-081-F1）', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    expect(
+      guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run 2>&1 | node -e "1" --publish')),
+    ).toBeUndefined();
+    const rows = auditLines(cwd);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].decision).toBe('warn');
+    expect(rows[0].kind).toBe('undecidable');
+    // 单独只读内联仍零审计（不误伤日常诊断）
+    expect(guard(shellExecution(cwd, 'node -e "console.log(1)"'))).toBeUndefined();
+    expect(auditLines(cwd)).toHaveLength(1);
+  });
 });

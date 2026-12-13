@@ -1540,7 +1540,16 @@ function splitShellStatements(command) {
       if (ch === quote) quote = null;
       continue;
     }
-    if (ch === '`' && command[index + 1] === 'n') { current += '\n'; index += 1; continue; }
+    // PowerShell 转义 `` `n `` = 换行；但**命令替换的左反引号**后紧跟命令名时（`` `node … ``）
+    // 不是转义 —— 否则 `` `node scripts/release.mjs --publish` `` 会被拆成「换行 + ode …」，
+    // 发布参数判定直接漏判（v1.6.9 / REQ-081-F1 反向验证 R-F1 就是这一条）。
+    // 判据：`` `n `` 后面必须是**非标识符字符**或字符串结尾，才算转义。
+    if (ch === '`' && command[index + 1] === 'n'
+      && (index + 2 >= command.length || !/[A-Za-z0-9_]/.test(command[index + 2]))) {
+      current += '\n';
+      index += 1;
+      continue;
+    }
     if (ch === '"' || ch === "'") { quote = ch; current += ch; continue; }
     if (ch === '\n' || ch === '\r' || ch === ';') { out.push(current); current = ''; continue; }
     if ((ch === '&' && command[index + 1] === '&') || (ch === '|' && command[index + 1] === '|')) {
@@ -2347,14 +2356,52 @@ function matchReleasePublishInvocation(statement) {
       if (redirectEnd === -1) break;
       commandAt = redirectEnd;
     }
-    if (commandAt >= segment.length) continue;
-    const hit = releasePublishSegmentHit(
-      commandNameOf(segment[commandAt]),
-      segment.slice(commandAt + 1),
-    );
+    // v1.6.9 / REQ-081-F1：分组符 / 命令替换 / 取反包装**不能**把发布参数盾住。
+    // `(node … --publish)` / `$(node … --publish)` / `` `node … --publish` `` 的命令位
+    // 与 argv 在 token 层被包装污染（`(node` / `--publish)` / `--publish` + 反引号），
+    // 先归一化再去匹配；归一化只作用在**判定视角**，不改写原命令、不放宽任何真实参数。
+    let commandToken = '';
+    while (commandAt < segment.length) {
+      commandToken = normalizeGroupedToken(segment[commandAt]);
+      if (commandToken !== '') break;
+      commandAt += 1;
+    }
+    if (commandToken === '') continue;
+    const rest = segment
+      .slice(commandAt + 1)
+      .map((token) => normalizeGroupedToken(token))
+      .filter((token) => token !== '');
+    const hit = releasePublishSegmentHit(commandNameOf(commandToken), rest);
     if (hit) return truncateCommand(statement, 160) ?? 'release --publish';
   }
   return null;
+}
+
+/**
+ * 分组 / 命令替换 / 取反的**前导**包装：`(node` / `{node` / `!node` / `$(node` / `@(node`。
+ * 只去包装符号本身（可叠多层），不去内容。
+ */
+const SHELL_GROUP_LEAD_RE = /^(?:\$\(|@\(|[({!])+/;
+
+/**
+ * 分组 / 命令替换 / 语句收尾的**尾随**包装：`--publish)` / `--publish}` / `--publish;` /
+ * `` --publish` ``。反引号在 `tokenizeShell` 里只在「后面还有非空白字符」时被丢弃，
+ * 闭合反引号会留在 token 尾部，因此必须按 token 去尾。
+ */
+const SHELL_GROUP_TAIL_RE = /[)};`]+$/;
+
+/**
+ * 判定视角的 token 归一化（v1.6.9 / REQ-081-F1）。
+ *
+ * 只剥「包裹符号」：命令位去前导 `(` / `{` / `!` / `$(` / `@(`，argv 去尾随
+ * `)` / `}` / `;` / 反引号。**不**展开变量、不解析 `$()` 内层（那是 `hasCommandSubstitution`
+ * 的 fail-closed 领域）；这里只保证「同一条 release 调用换个包装写法仍命中同一判定」。
+ *
+ * @param {string} token
+ * @returns {string}
+ */
+function normalizeGroupedToken(token) {
+  return String(token).replace(SHELL_GROUP_LEAD_RE, '').replace(SHELL_GROUP_TAIL_RE, '');
 }
 
 /**
@@ -3793,6 +3840,14 @@ export function classifyShellCommand({ command, baseDir, shell, depth = 0 }) {
       }
       // payload 只读，但**重定向**仍是写入形态（`node -e "console.log(1)" > src/x.ts`）
       for (const raw of scanShellRedirections(statement).targets) pushTarget(raw);
+      // v1.6.9 / REQ-081-F1：同一语句里另有一个 `node <脚本>` 载体时，内联解释器不在
+      // 命令位（`node scripts/release.mjs --dry-run 2>&1 | node -e "1" --publish`）——
+      // 它的 argv 不能被「只读内联 → 零审计放行」整条吞掉。降级为第 4 类：至少 1 行 warn。
+      if (scriptInvocation !== null) {
+        undecidable = true;
+        detail = detail || `内联解释器不在命令位（${inline.tag}）且同句含包装脚本：不按只读放行`;
+        continue;
+      }
       readonlyInterpreter = true;
       continue;
     }

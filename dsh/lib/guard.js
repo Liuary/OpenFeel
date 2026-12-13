@@ -1085,6 +1085,56 @@ export function parsePatchTargets(patch) {
 /** 重定向里的「不是文件」目标（丢弃，不算写入）。 */
 const SHELL_NULL_TARGETS = new Set(['/dev/null', 'nul', '$null', '/dev/stdout', '/dev/stderr', 'con']);
 
+/* ── v1.6.9 / REQ-081：纯重定向 span（单一判定，五处复用） ───────────────────
+ *
+ * 故障链：`tokenizeShell` 只把 `|` 特判成独立 token，**不特判** `>` / `&`，于是
+ * `2>&1` 被切成一个普通 token → `wrapperScriptArgv` 把它收进 argv → `parseReleaseArgv`
+ * 落 `unknown-token:2>&1` → `releaseAllowlistReason` 返回 null → 回落正文分类
+ * （`scripts/release.mjs` 正文含 `git commit` / `npm publish`）→ 白名单对真实书写习惯失效。
+ *
+ * 判据（只覆盖「零落点、零执行能力」的形态；**带非空目标的重定向一律不在此列**）：
+ * ① 句柄复制 / 关闭：`2>&1` / `1>&2` / `>&2` / `2>&-`；
+ * ② 单 token 空设备：`2>nul` / `>$null` / `>/dev/null` / `&>/dev/null` / `>>/dev/null`；
+ * ③ 分离写法「操作符 + 空设备目标」：`> /dev/null` / `2> nul`；
+ * ④ 其余（`> out.txt` / `2>err.log` / `< input.txt` / 单 `&` / `$(...)`）一律 -1。
+ * ────────────────────────────────────────────────────────────────────────── */
+
+/** 分离写法的重定向操作符 token（目标在下一个 token）。 */
+const SHELL_REDIRECT_OPERATOR_TOKENS = new Set(['>', '>>', '1>', '2>', '1>>', '2>>', '&>']);
+
+/** 句柄复制 / 关闭：零落点、零执行能力。 */
+const SHELL_FD_DUP_TOKEN_RE = /^\d*>&(?:-|\d+)$/;
+
+/** 单 token 空设备重定向（`2>NUL` / `>$null` / `&>/dev/null` …）。 */
+const SHELL_NULL_REDIRECT_TOKEN_RE = /^(?:\d+|&)?>>?(?:\/dev\/(?:null|stdout|stderr)|nul|\$null|con)$/i;
+
+/**
+ * `tokens[index]` 起是否是一段「纯重定向」（零落点、零执行能力）。
+ *
+ * **单点判定**：`wrapperScriptArgv` / `parseReleaseArgv` / `releaseArgvHasPublish` /
+ * `matchReleasePublishInvocation` / `matchWrapperScriptTarget` 五处必须消费同一份判定
+ * （分叉即漏判 —— 本需求正是分叉缺口的产物）。未来加形态（如 `3>&1`）只改这里。
+ *
+ * @param {string[]} tokens
+ * @param {number} index
+ * @returns {number} 下一个要看的 index；不是纯重定向 → -1
+ */
+function pureRedirectSpan(tokens, index) {
+  const token = tokens[index];
+  if (typeof token !== 'string' || token === '') return -1;
+  // ① 句柄复制 / 关闭（`2>&1` / `1>&2` / `>&2` / `2>&-`）
+  if (SHELL_FD_DUP_TOKEN_RE.test(token)) return index + 1;
+  // ② 单 token 空设备（`2>nul` / `>$null` / `>&/dev/null` / `>>/dev/null`）
+  if (SHELL_NULL_REDIRECT_TOKEN_RE.test(token)) return index + 1;
+  // ③ 操作符 + 空设备目标（`> /dev/null` / `2> nul` / `&> $null`）
+  if (SHELL_REDIRECT_OPERATOR_TOKENS.has(token)) {
+    const target = tokens[index + 1];
+    if (typeof target === 'string' && SHELL_NULL_TARGETS.has(target.toLowerCase())) return index + 2;
+  }
+  // ④ 其余（带非空目标的重定向 / 输入重定向 / 单 `&`）**不**容忍
+  return -1;
+}
+
 /** 包装命令：跳过它们（与其 flag/`VAR=` 赋值）之后才是真正的命令名。 */
 const SHELL_WRAPPER_COMMANDS = new Set(['sudo', 'env', 'nohup', 'time', 'command', 'exec', 'builtin', 'doas']);
 
@@ -1960,9 +2010,14 @@ function matchWrapperScriptTarget(statement) {
     if (name === 'node') {
       if (args.some((token) => INTERPRETER_INLINE_FLAGS.test(token))) continue;
       let candidate = null;
-      for (const token of args) {
-        if (token.startsWith('-')) continue;
-        candidate = token;
+      // v1.6.9 / REQ-081 T2：脚本位之前的纯重定向（`node 2>&1 scripts/release.mjs`）
+      // 不是载体。不跳过会让 candidate 变成 `2>&1` → tryRealPath 失败 → 白名单恒 null
+      // （且 `wrapperScriptArgv` 那边跳过 → 「取到的载体 == 已解析的载体」不成立）。
+      for (let cursor = 0; cursor < args.length;) {
+        const redirectEnd = pureRedirectSpan(args, cursor);
+        if (redirectEnd !== -1) { cursor = redirectEnd; continue; }
+        if (args[cursor].startsWith('-')) { cursor += 1; continue; }
+        candidate = args[cursor];
         break;
       }
       if (candidate === null) continue;
@@ -2132,6 +2187,10 @@ function parseReleaseArgv(argv) {
   const flags = new Set();
   let bump = null;
   for (let index = 0; index < argv.length; index += 1) {
+    // v1.6.9 / REQ-081 T1：纯重定向不是参数（`--dry-run 2>&1` 与 `--dry-run` 同解析）。
+    // 双重保险：`wrapperScriptArgv` 已跳过，这里再跳一次，任何新调用方都不会重开缺口。
+    const redirectEnd = pureRedirectSpan(argv, index);
+    if (redirectEnd !== -1) { index = redirectEnd - 1; continue; }
     const token = argv[index];
     if (RELEASE_PUBLISH_FLAGS.has(token)) return { flags, bump, error: `publish-flag:${token}` };
     if (token === '--bump' || token.startsWith('--bump=')) {
@@ -2193,8 +2252,11 @@ function wrapperScriptArgv(statement, scriptPath, baseDir) {
   for (let index = 0; index < tokens.length; index += 1) {
     if (commandNameOf(tokens[index]) !== 'node') continue;
     let scriptIndex = -1;
-    for (let cursor = index + 1; cursor < tokens.length && tokens[cursor] !== '|'; cursor += 1) {
-      if (tokens[cursor].startsWith('-')) continue;
+    // v1.6.9 / REQ-081 T2（三处循环之一）：定位脚本位时跳过纯重定向。
+    for (let cursor = index + 1; cursor < tokens.length && tokens[cursor] !== '|';) {
+      const redirectEnd = pureRedirectSpan(tokens, cursor);
+      if (redirectEnd !== -1) { cursor = redirectEnd; continue; }
+      if (tokens[cursor].startsWith('-')) { cursor += 1; continue; }
       scriptIndex = cursor;
       break;
     }
@@ -2203,8 +2265,12 @@ function wrapperScriptArgv(statement, scriptPath, baseDir) {
     if (found === null) return null;
     if (normalizeForComparison(found) !== normalizeForComparison(expected)) return null;
     const argv = [];
-    for (let cursor = scriptIndex + 1; cursor < tokens.length && tokens[cursor] !== '|'; cursor += 1) {
+    // v1.6.9 / REQ-081 T2（三处循环之二）：argv 收集同样跳过纯重定向（`--bump patch 2>&1`）。
+    for (let cursor = scriptIndex + 1; cursor < tokens.length && tokens[cursor] !== '|';) {
+      const redirectEnd = pureRedirectSpan(tokens, cursor);
+      if (redirectEnd !== -1) { cursor = redirectEnd; continue; }
       argv.push(tokens[cursor]);
+      cursor += 1;
     }
     return argv;
   }
@@ -2231,6 +2297,12 @@ function releaseArgvHasPublish(extra) {
   for (let index = 0; index < extra.length; index += 1) {
     const token = extra[index];
     if (token === '|') return false;
+    // v1.6.9 / REQ-081 T3①（安全边界，只收紧）：**必须**在「未知 token 即 return false」
+    // 之前跳过纯重定向。否则 T2 让 `parseReleaseArgv` 跳过 `2>&1`、这里仍把 `2>&1` 当
+    // 未知 token 提前返回 false → `node scripts/release.mjs 2>&1 --publish` 反而拿到
+    // 「不是发布」的结论 = 新增一条发布绕过面。
+    const redirectEnd = pureRedirectSpan(extra, index);
+    if (redirectEnd !== -1) { index = redirectEnd - 1; continue; }
     if (RELEASE_PUBLISH_FLAGS.has(token)) return true;
     if (token === '--bump' || token === '--reason') {
       index += 1;
@@ -2257,40 +2329,142 @@ function releaseArgvHasPublish(extra) {
  *   `RELEASE_PUBLISH_FLAGS` 任一；
  * - `npm|pnpm|yarn|bun run release -- <argv>`：同一组参数（`--` 之后原样透传给脚本）。
  *
+ * v1.6.9 / REQ-081 T3②：**逐管道段**判定（不是只看 `tokens[0]`）。
+ *
+ * 旧实现只看命令位，`node scripts/release.mjs --dry-run | node scripts/release.mjs --publish`
+ * 因 `wrapperScriptArgv` 在 `|` 截断而整条拿到 `release-dry-run-allowlisted`，`--publish`
+ * 被静默吞掉 —— REQ 验收明写「`--publish` 带管道仍 deny」，这一条必须补。
+ * 每段取段首命令位（先跳过段首纯重定向）跑 node / npm 双载体逻辑，任一段命中即 deny。
+ *
  * @param {string} statement 单条 shell 语句
  * @returns {string | null} 命中时返回可读片段
  */
 function matchReleasePublishInvocation(statement) {
-  const tokens = tokenizeShell(statement);
-  if (tokens.length === 0) return null;
-  // **只看命令位置**（`splitShellStatements` 已按 `&&` / `;` / 换行切句）：脚本正文里的
-  // 文档注释（`* npm run release -- --publish # …`）与 usage 文本同样含这些参数，
-  // 若允许出现在句中就会把「只是提到发布参数」误判成「要发布」。
-  const name = commandNameOf(tokens[0]);
-  const rest = tokens.slice(1);
-  const snippet = () => truncateCommand(statement, 160) ?? 'release --publish';
+  for (const segment of splitPipelineSegments(tokenizeShell(statement))) {
+    let commandAt = 0;
+    for (;;) {
+      const redirectEnd = pureRedirectSpan(segment, commandAt);
+      if (redirectEnd === -1) break;
+      commandAt = redirectEnd;
+    }
+    if (commandAt >= segment.length) continue;
+    const hit = releasePublishSegmentHit(
+      commandNameOf(segment[commandAt]),
+      segment.slice(commandAt + 1),
+    );
+    if (hit) return truncateCommand(statement, 160) ?? 'release --publish';
+  }
+  return null;
+}
+
+/**
+ * 按 `|` 切管道段（token 语义与 `tokenizeShell` 一致；`|` 本身不入段）。
+ * @param {string[]} tokens
+ * @returns {string[][]}
+ */
+function splitPipelineSegments(tokens) {
+  const segments = [];
+  let current = [];
+  for (const token of tokens) {
+    if (token === '|') {
+      if (current.length > 0) segments.push(current);
+      current = [];
+      continue;
+    }
+    current.push(token);
+  }
+  if (current.length > 0) segments.push(current);
+  return segments;
+}
+
+/**
+ * 单段发布参数判定（命令位已确定）—— node / npm 两个载体。
+ * @param {string} name 段首命令名（已归一）
+ * @param {string[]} rest 段内其余 token
+ * @returns {boolean}
+ */
+function releasePublishSegmentHit(name, rest) {
   if (name === 'node') {
-    const scriptAt = rest.findIndex((token) => !token.startsWith('-'));
-    if (scriptAt === -1) return null;
-    if (!/^release\.[cm]?js$/i.test(basename(rest[scriptAt]))) return null;
-    return releaseArgvHasPublish(rest.slice(scriptAt + 1)) ? snippet() : null;
+    let scriptAt = -1;
+    for (let cursor = 0; cursor < rest.length;) {
+      const redirectEnd = pureRedirectSpan(rest, cursor);
+      if (redirectEnd !== -1) { cursor = redirectEnd; continue; }
+      if (rest[cursor].startsWith('-')) { cursor += 1; continue; }
+      scriptAt = cursor;
+      break;
+    }
+    if (scriptAt === -1) return false;
+    if (!/^release\.[cm]?js$/i.test(basename(rest[scriptAt]))) return false;
+    return releaseArgvHasPublish(rest.slice(scriptAt + 1));
   }
-  if (name !== 'npm' && name !== 'pnpm' && name !== 'yarn' && name !== 'bun') return null;
-  const positionals = rest.filter((token) => !token.startsWith('-') && token !== '--');
-  const sub = (positionals[0] ?? '').toLowerCase();
+  if (name !== 'npm' && name !== 'pnpm' && name !== 'yarn' && name !== 'bun') return false;
+  // v1.6.9 / REQ-081 T3③：算 positionals 时跳过纯重定向（否则 `npm 2>&1 run release`
+  // 的 `sub` 会变成 `2>&1`，判定直接返回 false）。
+  const positionals = [];
+  for (let cursor = 0; cursor < rest.length;) {
+    const redirectEnd = pureRedirectSpan(rest, cursor);
+    if (redirectEnd !== -1) { cursor = redirectEnd; continue; }
+    const token = rest[cursor];
+    if (!token.startsWith('-') && token !== '--') positionals.push({ token, at: cursor });
+    cursor += 1;
+  }
+  const sub = (positionals[0]?.token ?? '').toLowerCase();
   const viaRun = sub === 'run' || sub === 'run-script' || sub === 'rum';
-  const script = (viaRun ? (positionals[1] ?? '') : (name === 'yarn' || name === 'bun' ? sub : '')).toLowerCase();
-  if (script !== 'release') return null;
+  const script = (viaRun ? (positionals[1]?.token ?? '') : (name === 'yarn' || name === 'bun' ? sub : '')).toLowerCase();
+  if (script !== 'release') return false;
   // 只取「脚本名之后」的 token（前面是 `run` / `release` 这类位置参数，不是脚本 argv）。
-  const wanted = viaRun ? 2 : 1;
-  let seen = 0;
-  let argvStart = rest.length;
-  for (let cursor = 0; cursor < rest.length; cursor += 1) {
-    if (rest[cursor].startsWith('-') || rest[cursor] === '--') continue;
-    seen += 1;
-    if (seen === wanted) { argvStart = cursor + 1; break; }
+  const wantedAt = positionals[(viaRun ? 2 : 1) - 1]?.at;
+  const argvStart = wantedAt === undefined ? rest.length : wantedAt + 1;
+  return releaseArgvHasPublish(rest.slice(argvStart));
+}
+
+/* ── v1.6.9 / REQ-081 T4：管道尾只读窄口 ─────────────────────────────────────
+ *
+ * 为什么必须有：`classifyShellCommand` 的 allowlist 分支用 `continue`，一旦放行就**不再**
+ * 走 `analyzeShellStatement` 分析整条语句 —— 于是 `node scripts/release.mjs --dry-run |
+ * rm -rf src` 的 `rm` 被整条吞掉（既有缺陷，本次在放行点补窄口）。
+ *
+ * 消费者集合取**只读且不执行脚本块**的最小集；显式**排除**：
+ * - `tee`（写文件）、`sort`（`-o` 可写文件）、`jq`（任意过滤器）；
+ * - `ForEach-Object` / `Where-Object`（执行脚本块）。
+ * 非白名单尾段 → `releaseAllowlistReason` 返回 null → 回落既有正文分类（**不是**新增
+ * deny 通道；在 exec 相位仍可能因正文 whole-tree 放行，见 ADAPTER.md 已知边界）。
+ * ────────────────────────────────────────────────────────────────────────── */
+const RELEASE_PIPE_READONLY_CONSUMERS = new Set([
+  'select-object', 'select-string', 'measure-object', 'out-null', 'out-string', 'out-host',
+  'head', 'tail', 'cat', 'grep', 'wc', 'cut', 'more', 'less', 'uniq',
+]);
+
+/**
+ * 管道尾是否全是只读消费者（含单 `&` 后台符判定）。
+ *
+ * 判据：① 引号外的 `|` 切成段，**每段**段首命令 ∈ `RELEASE_PIPE_READONLY_CONSUMERS`；
+ * ② 出现单 `&`（后台符）即不放行 —— `splitShellStatements` 不切单 `&`，放行会让
+ * `--dry-run & rm -rf x` 的 `rm` 被 allowlist 吞掉。
+ *
+ * @param {string[]} tokens 整条语句的 token（`tokenizeShell` 输出）
+ * @returns {boolean}
+ */
+function releasePipeTailAllowed(tokens) {
+  const segments = [];
+  let current = [];
+  for (let index = 0; index < tokens.length;) {
+    const redirectEnd = pureRedirectSpan(tokens, index);
+    if (redirectEnd !== -1) { index = redirectEnd; continue; }
+    const token = tokens[index];
+    if (token === '|') { segments.push(current); current = []; index += 1; continue; }
+    // 单 `&` / `&cmd`：后台符不享受白名单（零容忍，零例外）。
+    if (token === '&' || token.startsWith('&')) return false;
+    current.push(token);
+    index += 1;
   }
-  return releaseArgvHasPublish(rest.slice(argvStart)) ? snippet() : null;
+  segments.push(current);
+  for (let index = 1; index < segments.length; index += 1) {
+    const segment = segments[index];
+    if (segment.length === 0) return false;
+    if (!RELEASE_PIPE_READONLY_CONSUMERS.has(commandNameOf(segment[0]).toLowerCase())) return false;
+  }
+  return true;
 }
 
 /**
@@ -2326,6 +2500,9 @@ function releaseAllowlistReason(statement, scriptInvocation, baseDir) {
   if (normalizeForComparison(real) !== normalizeForComparison(expected)) return null;
   const argv = wrapperScriptArgv(statement, scriptInvocation.scriptPath, baseDir);
   if (argv === null || argv.length === 0) return null;
+  // v1.6.9 / REQ-081 T4：管道尾必须是只读消费者（否则 `| rm -rf` / `| tee log` 的尾巴
+  // 会被下面的 allowlist `continue` 整条吞掉）。不放行 → 回落正文分类（见 ADAPTER.md）。
+  if (!releasePipeTailAllowed(tokenizeShell(statement))) return null;
   const parsed = parseReleaseArgv(argv);
   if (parsed.error !== null) return null;
   if (parsed.bump !== null) {

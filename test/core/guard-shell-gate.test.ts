@@ -373,3 +373,109 @@ describe('openfeel 写子命令判定（v1.6.8 / REQ-079 逃生口一）', () =>
     }
   });
 });
+
+/**
+ * v1.6.9 / REQ-081：release 白名单对输出重定向 / 管道稳健。
+ *
+ * 核心验收：给同一条 release 命令加 `2>&1` / `| Select-Object` 截断输出，
+ * 必须与裸命令**同结论**（`detail.reason` 不变）；同时 `--publish` / 非只读管道尾
+ * 不能借重定向被「盾住」或整条吞掉。
+ */
+describe('release 白名单：重定向 / 管道（v1.6.9 / REQ-081）', () => {
+  let cwd: string;
+
+  /** 项目根（含 `.openfeel/`）+ 仓库自身 `scripts/release.mjs`（正文触发 highRisk）。 */
+  function makeReleaseWorkspace(): string {
+    const dir = makeWorkspace();
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    writeFileSync(
+      join(dir, 'scripts', 'release.mjs'),
+      '#!/usr/bin/env node\nimport { execFileSync } from "node:child_process";\nexecFileSync("npm", ["publish"]);\n',
+      'utf-8',
+    );
+    return dir;
+  }
+
+  beforeEach(() => {
+    cwd = makeReleaseWorkspace();
+  });
+
+  afterEach(() => {
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  it('`2>&1 | Select-Object` 与裸命令同结论（event/decision/kind/detail.reason 全等）', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    const pairs = [
+      ['node scripts/release.mjs --dry-run --bump patch',
+        'node scripts/release.mjs --dry-run --bump patch 2>&1 | Select-Object -First 2'],
+      ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run 2>/dev/null'],
+      ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run >$null'],
+      ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run 1>&2'],
+      ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run | Out-Null'],
+    ];
+    for (const [bare, wrapped] of pairs) {
+      expect(guard(shellExecution(cwd, bare)), bare).toBeUndefined();
+      const expected = auditLines(cwd).at(-1)!;
+      expect(guard(shellExecution(cwd, wrapped)), wrapped).toBeUndefined();
+      const actual = auditLines(cwd).at(-1)!;
+      expect(actual.event, wrapped).toBe(expected.event);
+      expect(actual.decision, wrapped).toBe(expected.decision);
+      expect(actual.kind, wrapped).toBe(expected.kind);
+      expect(actual.detail?.reason, wrapped).toBe(expected.detail?.reason);
+      expect(actual.detail?.reason, wrapped).toBe(
+        bare.includes('--bump') ? 'release-bump-allowlisted' : 'release-dry-run-allowlisted',
+      );
+    }
+  });
+
+  it('`--publish` 在重定向 / 管道下仍 deny（含管道后半段与 npm 透传）', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      'node scripts/release.mjs --publish 2>&1 | cat',
+      'node scripts/release.mjs 2>&1 --publish',
+      'node scripts/release.mjs --dry-run 2>&1 | node scripts/release.mjs --publish',
+      'node 2>&1 scripts/release.mjs --publish',
+      'npm run release -- --publish 2>&1',
+    ]) {
+      expect(typeof guard(shellExecution(cwd, command)), command).toBe('string');
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.decision, command).toBe('deny');
+      expect(row.reason, command).toBe('shell-release-publish');
+      expect(row.detail?.reason, command).not.toBe('release-bump-allowlisted');
+      expect(row.detail?.reason, command).not.toBe('release-dry-run-allowlisted');
+    }
+  });
+
+  it('非只读管道尾不被 allowlist 吞掉（`| rm -rf` / `| tee` / `| jq`）；对照只读尾照旧放行', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      'node scripts/release.mjs --dry-run | rm -rf x',
+      'node scripts/release.mjs --dry-run | tee log.txt',
+      'node scripts/release.mjs --dry-run | jq .',
+      'node scripts/release.mjs --dry-run | ForEach-Object { Remove-Item x }',
+    ]) {
+      expect(typeof guard(shellExecution(cwd, command)), command).toBe('string');
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.event, command).toBe('guard_deny');
+      expect(row.detail?.reason, command).not.toBe('release-dry-run-allowlisted');
+    }
+    // 对照：只读消费者不被窄口误伤（`--dry-run | Out-Null` 仍拿白名单 reason）
+    expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run 2>&1 | Out-Null'))).toBeUndefined();
+    expect(auditLines(cwd).at(-1)?.detail?.reason).toBe('release-dry-run-allowlisted');
+  });
+
+  it('带非空目标的重定向 / 输入重定向 / 单 `&` 不享受白名单', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      'node scripts/release.mjs --dry-run > out.txt',
+      'node scripts/release.mjs --dry-run < input.txt',
+      'node scripts/release.mjs --dry-run & rm -rf y',
+    ]) {
+      expect(typeof guard(shellExecution(cwd, command)), command).toBe('string');
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.detail?.reason, command).not.toBe('release-dry-run-allowlisted');
+      expect(row.detail?.reason, command).not.toBe('release-bump-allowlisted');
+    }
+  });
+});

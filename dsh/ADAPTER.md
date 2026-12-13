@@ -324,6 +324,31 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
 - **发布参数与 bump**：① `--bump <kind>` 进白名单（值感知，`--bump=patch` 也算；须带 `--dry-run` 或 `--confirm`；`--reason <文本>` 被消费；realpath 必须等于 `<项目根>/scripts/release.mjs`）→ class 4 warn + `release-bump-allowlisted`，**不经过 whole-tree 相位门**（发版收口常在 `done`、无活跃阶段；这是自觉让步，由 `--confirm` + 独立 reason 兜底）；② `--publish` / `--tag` / `--push` / `--commit-archive` **无条件拒绝**（第 1 类 `shell-release-publish`，与相位无关），`npm run release -- --publish` 这种第 4 类盲放路径同样被挡（先解析透传 argv 再判）；③ `scripts/release.mjs --bump` 现在写 **5** 个版本字段（新增 `dsh/package.json` 的 `openfeel.requiresCli = ">=<新版本>"`），`checkVersionConsistency` 对「缺失 / 旧值」都返回 `ok:false` 并点名该字段。
 - **兼容性**：不改 shellGate 默认档（`dsh/cordis.patch.yml` 保持注释）、不动 `READONLY_PROGRAMS` 里与 openfeel 无关的条目、不新增工具/子命令。
 
+## v1.6.9（批次进行中）：release 白名单对输出重定向 / 管道稳健（REQ-081）
+
+> 基线：CLI `1.6.8`（`openfeel.requiresCli >=1.6.8`）；本版只改 guard 判定与文档，工具面**仍 15 个**。
+
+- **口径：白名单只认「一条可解析的 release 调用」**。`releaseAllowlistReason` 的前提不变 —— realpath 必须等于 `<项目根>/scripts/release.mjs`，argv 经值感知解析后落进闭合集合；本版只把「agent 为了截断输出而加的尾巴」从判定里剥掉，**不**放宽任何真实发布参数（`--publish` / `--commit-archive` / `--tag` / `--push` 仍无条件 deny）。
+- **现在容忍的 token（零落点、零执行能力）**：`2>&1` / `1>&2` / `>&2` / `2>&-`（fd 复制/关闭）；`2>nul` / `>nul` / `1>nul` / `2> NUL` / `>$null` / `2>$null`（空设备）；`>/dev/null` / `2>/dev/null` / `>>/dev/null` / `> /dev/null` / `&>/dev/null`（空设备）；以及 `|` 之后**只读消费者**（`Select-Object` / `Select-String` / `Measure-Object` / `Out-Null` / `Out-String` / `Out-Host` / `head` / `tail` / `cat` / `grep` / `wc` / `cut` / `more` / `less` / `uniq`）。
+- **正确形态（可放行，`detail.reason` 与裸命令一致）**：
+
+  ```bash
+  node scripts/release.mjs --dry-run --bump patch
+  node scripts/release.mjs --dry-run --bump patch 2>&1 | Select-Object -First 2   # 同 release-bump-allowlisted
+  node scripts/release.mjs --dry-run 2>/dev/null | Out-Null                       # 同 release-dry-run-allowlisted
+  ```
+
+- **已知失效边界（回落正文分类 → 非 exec 相位被拒；拿不到白名单 reason）**：
+  - 带**非空目标**的重定向：`--dry-run > out.txt`、`--bump patch --confirm 2>err.log`（真实落盘写，必须继续走写目标门）；
+  - 输入重定向：`--dry-run < input.txt`（改变脚本 stdin 来源，保持 fail-closed）；
+  - 单 `&` 后台符：`--dry-run & rm -rf y`（`splitShellStatements` 不切单 `&`，放行会让 `rm` 被整条吞掉）；
+  - 非只读管道尾：`| tee log.txt` / `| jq .` / `| sort -o out.txt` / `| ForEach-Object { … }`；
+  - 包进 `$(...)` / 反引号 / `@(...)`：命令替换会真执行内层命令，`hasCommandSubstitution` 已 fail-closed；
+  - 包进 `bash -c` / `node -e` 等间接执行形态：第 1 类硬拒，不受白名单影响。
+- **发布参数检测同步加固（只收紧，不可分割）**：`--publish` / `--tag` / `--push` / `--commit-archive` 改为**逐管道段**扫描 —— `node scripts/release.mjs --dry-run 2>&1 | node scripts/release.mjs --publish` 现在 deny（旧实现只看 `tokens[0]`，管道后半段的 `--publish` 会被 `|` 截断吞掉）；`--publish 2>&1` / `2>&1 --publish` / `node 2>&1 scripts/release.mjs --publish` / `npm 2>&1 run release -- --push` 同样 deny（重定向 token 不再盾住检测）。
+- **代价（自觉让步，公开）**：非只读管道尾在本次是「**不放行**」而不是「拒绝」—— 它回落正文分类，在 exec 相位仍可能因正文 whole-tree 被放行；彻底收口（管道尾逐段 `analyzeShellStatement`）须单列 REQ。相对改动前「allowlist 的 `continue` 直接把管道尾整条跳过」，这是收紧。
+- **兼容性**：不改 shellGate 默认档（`dsh/cordis.patch.yml` 保持注释）、不新增工具/子命令、`dsh/test/guard.js` 既有 203 条断言零改动（新增 A81.1—A81.5 五条 → 实测 208/208）。`dsh/lib/guard.js` 的改动需**重启宿主**才对运行中的 guard 生效。
+
 ## 目录
 
 | 路径 | 内容 |

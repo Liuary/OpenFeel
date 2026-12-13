@@ -3530,6 +3530,140 @@ check('A79.4+：`--publish` 等发布参数**与相位无关**地拒绝（exec_r
   assert.equal(projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --dry-run')), undefined);
 });
 
+// ── v1.6.9 / REQ-081：release 白名单对输出重定向 / 管道稳健 ──────────────────
+
+/** REQ-081：审计结论四字段快照（同结论断言不能只比「是否放行」）。 */
+function auditVerdict(row) {
+  return {
+    event: row.event,
+    decision: row.decision,
+    kind: row.kind,
+    reason: row.reason,
+    detailReason: row.detail?.reason,
+  };
+}
+
+check('A81.1：`2>&1 | Select-Object` 与裸命令同结论（event/decision/kind/detail.reason 全等）', () => {
+  const cwd = releaseFixture('a81-redirect-same-verdict');
+  const pairs = [
+    // 核心验收：截断输出不应该让白名单失效
+    ['node scripts/release.mjs --dry-run --bump patch',
+      'node scripts/release.mjs --dry-run --bump patch 2>&1 | Select-Object -First 2'],
+    // 四类判据各自的容忍形态（fd 复制 / 关闭、单 token 空设备、操作符 + 空设备、管道尾）
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run 1>&2'],
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run 2>&-'],
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run 2>nul'],
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run >$null'],
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run 2>/dev/null'],
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run >>/dev/null'],
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run &>/dev/null'],
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run > /dev/null'],
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run 2> NUL'],
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run | Out-Null'],
+    ['node scripts/release.mjs --dry-run', 'node scripts/release.mjs --dry-run | head'],
+    ['node scripts/release.mjs --dry-run',
+      'node scripts/release.mjs --dry-run 2>&1 | Select-String release | Out-Null'],
+  ];
+  for (const [bare, wrapped] of pairs) {
+    assert.equal(projectOnly(shellExec('bash', cwd, bare)), undefined, bare);
+    const expected = auditVerdict(readAudit(cwd).at(-1));
+    assert.equal(projectOnly(shellExec('bash', cwd, wrapped)), undefined, wrapped);
+    const actual = auditVerdict(readAudit(cwd).at(-1));
+    assert.deepEqual(actual, expected, wrapped);
+    assert.equal(actual.event, 'guard_shell_unresolved', wrapped);
+    assert.equal(actual.decision, 'warn', wrapped);
+    assert.equal(actual.kind, 'undecidable', wrapped);
+    assert.equal(
+      actual.detailReason,
+      bare.includes('--bump') ? 'release-bump-allowlisted' : 'release-dry-run-allowlisted',
+      wrapped,
+    );
+  }
+  // 载体定位同样跳过纯重定向（`node 2>&1 scripts/release.mjs …` 不能把 `2>&1` 当脚本）
+  assert.equal(projectOnly(shellExec('bash', cwd, 'node 2>&1 scripts/release.mjs --dry-run')), undefined);
+  assert.equal(readAudit(cwd).at(-1).detail?.reason, 'release-dry-run-allowlisted');
+});
+
+check('A81.2：发布参数在重定向 / 管道 / npm 透传下仍 deny（release-publish 零放宽）', () => {
+  const cwd = releaseFixture('a81-publish-deny');
+  const commands = [
+    // 核心验收：`--publish 2>&1 | cat` 必须 deny（不是被重定向盾住）
+    'node scripts/release.mjs --publish 2>&1 | cat',
+    'node scripts/release.mjs 2>&1 --publish',
+    'node scripts/release.mjs --dry-run 2>&1 --publish',
+    'node scripts/release.mjs --bump patch --confirm 2>&1 --push',
+    // 逐段扫描：管道后半段的 `--publish` 不能被 `|` 截断吞掉
+    'node scripts/release.mjs --dry-run 2>&1 | node scripts/release.mjs --publish',
+    'node 2>&1 scripts/release.mjs --publish',
+    'npm run release -- --publish 2>&1',
+    'npm 2>&1 run release -- --push',
+  ];
+  for (const command of commands) {
+    assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_deny', command);
+    assert.equal(row.decision, 'deny', command);
+    assert.equal(row.kind, 'release-publish', command);
+    assert.equal(row.reason, 'shell-release-publish', command);
+    assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', command);
+    assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', command);
+  }
+});
+
+check('A81.3：带非空目标的重定向 / 输入重定向 / 单 `&` 不享受白名单（回落正文分类）', () => {
+  const cwd = releaseFixture('a81-not-tolerated');
+  const commands = [
+    'node scripts/release.mjs --dry-run > out.txt',
+    'node scripts/release.mjs --bump patch --confirm 2>err.log',
+    'node scripts/release.mjs --dry-run >> log.txt',
+    'node scripts/release.mjs --dry-run < input.txt',
+    'node scripts/release.mjs --dry-run & rm -rf y',
+  ];
+  for (const command of commands) {
+    assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_deny', command);
+    assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', command);
+    assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', command);
+  }
+});
+
+check('A81.4：非只读管道尾不被 allowlist 吞掉（`| rm -rf` / `| tee` / `| jq` / `| ForEach-Object`）', () => {
+  const cwd = releaseFixture('a81-pipe-tail');
+  const notAllowed = [
+    'node scripts/release.mjs --dry-run | rm -rf x',
+    'node scripts/release.mjs --dry-run | tee log.txt',
+    'node scripts/release.mjs --dry-run | jq .',
+    'node scripts/release.mjs --dry-run | ForEach-Object { Remove-Item x }',
+    'node scripts/release.mjs --dry-run | sort -o out.txt',
+    'node scripts/release.mjs --dry-run | xargs rm -rf y',
+  ];
+  for (const command of notAllowed) {
+    assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_deny', command);
+    assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', command);
+  }
+  // 对照：只读消费者照旧放行（证明窄口不是「有管道就全拒」）
+  const readonlyTails = [
+    'Out-Null', 'Out-String', 'Out-Host', 'Measure-Object',
+    'Select-Object -First 2', 'Select-String release', 'tail -n 1', 'head -n 1',
+    'cat', 'grep release', 'wc -l', 'cut -c 1', 'more', 'less', 'uniq',
+  ];
+  for (const tail of readonlyTails) {
+    const command = `node scripts/release.mjs --dry-run 2>&1 | ${tail}`;
+    assert.equal(projectOnly(shellExec('bash', cwd, command)), undefined, command);
+    assert.equal(readAudit(cwd).at(-1).detail?.reason, 'release-dry-run-allowlisted', command);
+  }
+});
+
+check('A81.5：strict 档下重定向版本仍拒（白名单不是降档开关）', () => {
+  const cwd = releaseFixture('a81-strict');
+  const strict = guardWithShellGate('strict');
+  assert.equal(typeof strict(shellExec('bash', cwd, 'node scripts/release.mjs --dry-run 2>&1')), 'string');
+  assert.equal(readAudit(cwd).at(-1).kind, 'undecidable');
+});
+
 check('A67.6（fix 3）：`.cmd` 正文按 cmd 语义分类（copy/move 只算目标；del/ren 全算；`>` 重定向算写）', () => {
   const cwd = project('a67-cmd-semantics', planFlow);
   const fixtureCommand = (file) => `cmd /c "${wrapperFixture(file)}"`;

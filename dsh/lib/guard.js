@@ -1278,11 +1278,11 @@ const OPENFEEL_WRITE_CAPABLE_VERBS = new Set([
 ]);
 
 /**
- * 裸命令即写：没有子命令也算写（`openfeel update` 会改项目/全局文件；`openfeel dashboard`
- * 缺省就往 `.openfeel/tmp/dashboard.html` 写快照）。不放进 `OPENFEEL_WRITE_VERBS` 是为了
- * 保持既有四动词（flow/stage/req/chore）的分支零改动。
+ * 裸命令即写：没有子命令也算写（`openfeel update` 会改项目/全局文件）。
+ * 不放进 `OPENFEEL_WRITE_VERBS` 是为了保持既有四动词（flow/stage/req/chore）的分支零改动。
+ * REQ-082：`dashboard` 不在本表（`dashboard --json` 只读），由 `isOpenFeelWriteInvocation` 特判。
  */
-const OPENFEEL_BARE_WRITE_VERBS = new Set(['update', 'setup', 'init', 'migrate', 'dashboard']);
+const OPENFEEL_BARE_WRITE_VERBS = new Set(['update', 'setup', 'init', 'migrate']);
 
 /**
  * 每动词的**只读**子命令白名单（取值以 `src/commands/*.ts` 的 `.command('…')` 为准）。
@@ -1300,7 +1300,8 @@ const OPENFEEL_READONLY_SUBCOMMANDS = new Map([
   ['dev', new Set(['status'])],
   ['project', new Set(['overview'])],
   ['view', new Set(['list'])],
-  // dashboard：缺省就往 `.openfeel/tmp/dashboard.html` 写快照 → 整动词判写
+  // dashboard：缺省就往 `.openfeel/tmp/dashboard.html` 写快照 → 整动词判写；
+  // REQ-082：只有 `--json`（且无 `--out`/`--open`）在 `isOpenFeelWriteInvocation` 特判为只读
   ['dashboard', new Set()],
 ]);
 
@@ -2610,7 +2611,27 @@ function resolveWrapperScript(statement, baseDir) {
 }
 
 /**
+ * 参数里是否出现某个长开关（含 `--flag=value` 写法）。
+ * @param {string[]} tokens
+ * @param {string} flag
+ * @returns {boolean}
+ */
+function hasLongFlag(tokens, flag) {
+  return tokens.some((token) => token === flag || token.startsWith(`${flag}=`));
+}
+
+/**
  * 判断 shell 命令里的 `openfeel …` 是否是写子命令（第 1 类）。
+ *
+ * REQ-082 只读白名单补漏（不改写形态，只把误判成写的只读形态改回只读）：
+ * - `flow archive list` / `flow archive show <version>` 只读；`flow archive <version>` 仍写；
+ * - `lint fill` 不带 `--fix-plan` 只读；带 `--fix-plan` 仍写；
+ * - `dashboard --json`（无 `--out` / `--open`）只读；裸 `dashboard`、带 `--out` / `--open`
+ *   或与 `--json` 同给仍写；
+ * - `flow health --fix` 写（会把 status.md 状态字段对账回写，与
+ *   `feel_verify action=health fix=true` 一致）；`flow health --fix --dry-run` 只读；
+ *   不带 `--fix` 的 `flow health` 本来就只读。
+ *
  * @param {string[]} args `openfeel` 之后的 token
  * @returns {boolean}
  */
@@ -2624,6 +2645,13 @@ function isOpenFeelWriteInvocation(args) {
   // 它们没有子命令也照样改文件，必须先于「子命令为空 → 只读」的早退判写。
   if (OPENFEEL_BARE_WRITE_VERBS.has(verb)) return true;
   if (!OPENFEEL_WRITE_VERBS.has(verb) && !OPENFEEL_WRITE_CAPABLE_VERBS.has(verb)) return false;
+  // REQ-082：`dashboard` 只有 `--json`（且无 `--out` / `--open`）只读；裸 `dashboard`、
+  // 带 `--out` / `--open` 或 `--json` 与它们同给仍判写（CLI 里同给也会报错，保守按写）。
+  if (verb === 'dashboard') {
+    const json = hasLongFlag(value, '--json');
+    const writes = hasLongFlag(value, '--out') || hasLongFlag(value, '--open');
+    return !(json && !writes);
+  }
   const rest = value.slice(verbIndex + 1);
   // chore：`--status` / `--end` 放行（只读 / 收口）；带说明或 `--ttl-min` 视为开启 → 拒。
   if (verb === 'chore') {
@@ -2638,6 +2666,25 @@ function isOpenFeelWriteInvocation(args) {
   }
   const sub = nonFlags[1];
   if (sub === undefined) return false;
+  // REQ-082：`lint fill` 仅在带 `--fix-plan` 时写（为缺需求级计划的需求生成骨架）；
+  // 其余形态（含 `--json`）是 advisory 只读清单。
+  if (verb === 'lint' && sub === 'fill') {
+    return hasLongFlag(value, '--fix-plan');
+  }
+  // REQ-082：`flow archive list` / `flow archive show <version>` 只读；
+  // `flow archive <version>`（创建归档）等其余形态仍写（fail-closed）。
+  if (verb === 'flow' && sub === 'archive') {
+    const action = nonFlags[2];
+    return !(action === 'list' || action === 'show');
+  }
+  // REQ-082：`flow health --fix` 会回写 status.md 状态字段 → 写（与
+  // `feel_verify action=health fix=true` 同一归类）；`--fix --dry-run` 零写盘 → 只读；
+  // 不带 `--fix` 的 `flow health` 仍只读。放在通用只读动词集之前，避免 `health`
+  // 命中 `OPENFEEL_READONLY_VERBS` 后被整条放行（旧口径的漏判来源）。
+  if (verb === 'flow' && sub === 'health') {
+    if (!hasLongFlag(value, '--fix')) return false;
+    return !hasLongFlag(value, '--dry-run');
+  }
   // REQ-079：写类动词**先**按自己的只读子命令白名单判定，不能先过通用只读动词集 ——
   // 否则 `openfeel archive list` 命中的 `list` 会被当成只读子命令放行（它其实是阶段名，
   // 对应「归档那个阶段」，是写）。未登记的子命令一律判写（fail-closed）。
@@ -2796,6 +2843,39 @@ function hasReadonlyOpenFeelCarrier(statement) {
         && /bin[\\/]openfeel\.js$/i.test(script)
         && inspectOpenFeelArgs(argsAfter(index + 2)) === 'readonly') return true;
     }
+  }
+  return false;
+}
+
+/**
+ * REQ-082 T3：按**单条命令**判断是否是「已证只读的 openfeel 载体」。
+ *
+ * 与 `hasReadonlyOpenFeelCarrier` 共用 `inspectOpenFeelArgs`（`readonly` 才放行），
+ * 供 `analyzeShellStatement` 在通用写解析器（尤其 `parseFormatterWrite` 的通用
+ * `--fix` 规则）之前跳过 —— 否则 `openfeel flow health --fix --dry-run` 的 `--fix`
+ * 会被抽成 `flow` / `health` 假目标。写形态不在这里放行：已由上游
+ * `matchOpenFeelWrite` 硬拒（`openfeel-write`）。
+ *
+ * @param {string} name 已小写、去 `.exe` 的命令名
+ * @param {string[]} args 该命令名之后的 token（到 `|` 为止）
+ * @returns {boolean}
+ */
+function isReadonlyOpenFeelCommand(name, args) {
+  const lower = name.toLowerCase();
+  if (/^openfeel(?:\.cmd|\.exe)?$/.test(lower)) {
+    return inspectOpenFeelArgs(args) === 'readonly';
+  }
+  if (lower === 'npx') {
+    const programIndex = args.findIndex((token) => !token.startsWith('-'));
+    if (programIndex === -1) return false;
+    if (!/^openfeel(?:\.cmd|\.exe)?$/.test(args[programIndex].toLowerCase())) return false;
+    return inspectOpenFeelArgs(args.slice(programIndex + 1)) === 'readonly';
+  }
+  if (lower === 'node') {
+    const script = args[0];
+    return typeof script === 'string'
+      && /bin[\\/]openfeel\.js$/i.test(script)
+      && inspectOpenFeelArgs(args.slice(1)) === 'readonly';
   }
   return false;
 }
@@ -3685,6 +3765,12 @@ function analyzeShellStatement(statement, shell, baseDir, vars = new Map()) {
       if (cert.undecidable === true) noteUnknown(cert.detail ?? name);
       continue;
     }
+
+    // REQ-082 T3：已证只读的 openfeel 载体（裸 openfeel / npx / node bin/openfeel.js）
+    // 跳过通用写解析器 —— 否则 `flow health --fix --dry-run` 的 `--fix` 会被
+    // `parseFormatterWrite` 抽成 `flow` / `health` 假目标。重定向目标已在上方收集，
+    // 写形态已由 `matchOpenFeelWrite` 在语句级硬拒。
+    if (isReadonlyOpenFeelCommand(name, args)) continue;
 
     const formatter = parseFormatterWrite(name, args);
     if (formatter !== null) {

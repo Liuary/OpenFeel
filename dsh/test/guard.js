@@ -3369,7 +3369,7 @@ check('A79.1：openfeel 写子命令判定（裸 openfeel / npx / node bin 三�
     'openfeel migrate',
     'openfeel dev sync',
     'openfeel dev clean',
-    'openfeel lint fill',
+    'openfeel lint fill --fix-plan',
     'openfeel knowledge add',
     'openfeel plan stage add',
     'openfeel plan scheme publish',
@@ -3703,6 +3703,122 @@ check('A81.7：同句含 `node <脚本>` 时非命令位 `node -e` 不再零审�
   // 反向：单独一条只读内联仍是 readonly-interpreter（不误伤日常诊断、不新增审计）
   assert.equal(projectOnly(shellExec('bash', cwd, 'node -e "console.log(1)"')), undefined);
   assert.equal(readAudit(cwd).length, rows.length, '只读内联仍零审计');
+});
+
+// ── v1.6.10 / REQ-082：openfeel 只读白名单补漏（只修误判，不放宽写形态）──
+
+check('A82.1：只读组（flow archive list/show、lint fill、dashboard --json、health --fix --dry-run）→ allow，不落 shell-openfeel-write', () => {
+  const cwd = project('a82-readonly', planFlow);
+  const readonlyCommands = [
+    'openfeel flow archive list',
+    'openfeel flow archive show v1.6.9 --json',
+    'openfeel lint fill',
+    'openfeel lint fill --json',
+    'openfeel dashboard --json',
+    'openfeel flow health --fix --dry-run',
+  ];
+  for (const command of readonlyCommands) {
+    assert.equal(projectOnly(shellExec('bash', cwd, command)), undefined, command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_allow', command);
+    assert.equal(row.decision, 'allow', command);
+    assert.equal(row.kind, 'none', command);
+    assert.equal(row.reason, 'shell-no-write', command);
+  }
+  // 三载体同形态：npx 同判定单点，同样 allow。
+  for (const command of readonlyCommands) {
+    const carried = command.replace(/^openfeel /, 'npx openfeel ');
+    assert.equal(projectOnly(shellExec('bash', cwd, carried)), undefined, carried);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_allow', carried);
+    assert.equal(row.kind, 'none', carried);
+    assert.equal(row.reason, 'shell-no-write', carried);
+  }
+  // node 载体：脚本正文不可读（第 4 类）但已证只读 → 静默 allow、零新增审计（A79.2 同口径）。
+  const before = readAudit(cwd).length;
+  for (const command of readonlyCommands) {
+    const carried = command.replace(/^openfeel /, 'node bin/openfeel.js ');
+    assert.equal(projectOnly(shellExec('bash', cwd, carried)), undefined, carried);
+  }
+  assert.equal(readAudit(cwd).length, before);
+});
+
+check('A82.2：写组（lint fill --fix-plan、dashboard 裸/--out/--open、flow archive <version>、health --fix）三载体 → shell-openfeel-write，无假 targets', () => {
+  const cwd = project('a82-write', planFlow);
+  const writeCommands = [
+    'openfeel lint fill --fix-plan',
+    'openfeel dashboard',
+    'openfeel dashboard --out x.html',
+    'openfeel dashboard --out=x.html',
+    'openfeel dashboard --open',
+    'openfeel flow archive v1.6.9',
+    'openfeel flow health --fix',
+  ];
+  for (const command of writeCommands) {
+    for (const carried of [
+      command,
+      command.replace(/^openfeel /, 'npx openfeel '),
+      command.replace(/^openfeel /, 'node bin/openfeel.js '),
+    ]) {
+      assert.equal(typeof projectOnly(shellExec('bash', cwd, carried)), 'string', carried);
+      const row = readAudit(cwd).at(-1);
+      assert.equal(row.event, 'guard_deny', carried);
+      assert.equal(row.decision, 'deny', carried);
+      assert.equal(row.kind, 'openfeel-write', carried);
+      assert.equal(row.reason, 'shell-openfeel-write', carried);
+      // 不再被通用 formatter 的 `--fix` 抽成 `flow` / `health` 假目标。
+      assert.deepEqual(row.paths, [], carried);
+    }
+  }
+});
+
+check('A82.3：写组在 plan_review 与 exec_running 下结论字段全等（health --fix 不再随相位漂移）', () => {
+  const commands = [
+    'openfeel lint fill --fix-plan',
+    'openfeel dashboard',
+    'openfeel dashboard --out x.html',
+    'openfeel flow archive v1.6.9',
+    'openfeel flow health --fix',
+  ];
+  commands.forEach((command, index) => {
+    const verdicts = [];
+    for (const [label, flow] of [['plan', planFlow], ['exec', execFlow]]) {
+      const cwd = project(`a82-phase-${label}-${index}`, flow);
+      assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', `${command} @ ${label}`);
+      const row = readAudit(cwd).at(-1);
+      assert.equal(row.reason, 'shell-openfeel-write', `${command} @ ${label}`);
+      assert.deepEqual(row.paths, [], `${command} @ ${label}：不能有假 targets`);
+      verdicts.push([row.event, row.decision, row.kind, row.reason, row.paths]);
+    }
+    assert.deepEqual(verdicts[0], verdicts[1], command);
+  });
+});
+
+check('A82.4：只读特例不放宽相邻写形态（health --fix --json、dashboard --json 与 --out/--open 同给、lint --fix-plan、archive --dry-run）', () => {
+  const cwd = project('a82-adjacent', planFlow);
+  for (const command of [
+    'openfeel flow health',
+    'openfeel flow health --dry-run',
+    'openfeel flow health --fix --dry-run --json',
+    'openfeel flow archive show v1.6.9 --json',
+    'openfeel dashboard --json',
+  ]) {
+    assert.equal(projectOnly(shellExec('bash', cwd, command)), undefined, command);
+    assert.equal(readAudit(cwd).at(-1).reason, 'shell-no-write', command);
+  }
+  for (const command of [
+    'openfeel flow health --fix --json',
+    'openfeel dashboard --json --out x.html',
+    'openfeel dashboard --json --open',
+    'openfeel lint fill --fix-plan --json',
+    'openfeel flow archive --dry-run v1.6.9',
+  ]) {
+    assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.kind, 'openfeel-write', command);
+    assert.equal(row.reason, 'shell-openfeel-write', command);
+    assert.deepEqual(row.paths, [], command);
+  }
 });
 
 check('A67.6（fix 3）：`.cmd` 正文按 cmd 语义分类（copy/move 只算目标；del/ren 全算；`>` 重定向算写）', () => {

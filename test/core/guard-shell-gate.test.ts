@@ -508,3 +508,139 @@ describe('release 白名单：重定向 / 管道（v1.6.9 / REQ-081）', () => {
     expect(auditLines(cwd)).toHaveLength(1);
   });
 });
+
+/**
+ * v1.6.10 / REQ-082：openfeel 只读白名单补漏。
+ *
+ * 只把误判成写的只读形态改回只读：
+ * - `flow archive list` / `flow archive show <version>`；
+ * - `lint fill`（无 `--fix-plan`）；
+ * - `dashboard --json`（无 `--out` / `--open`）；
+ * - `flow health --fix --dry-run`（`--fix` 写，`--fix --dry-run` 只读）。
+ * 写形态（`lint fill --fix-plan`、裸/`--out`/`--open` dashboard、`flow archive <version>`、
+ * `flow health --fix`）仍 deny 为 `shell-openfeel-write`，且不再被通用 `--fix` 抽成
+ * `flow` / `health` 假目标。
+ */
+describe('openfeel 只读白名单补漏（v1.6.10 / REQ-082）', () => {
+  let cwd: string;
+
+  beforeEach(() => {
+    cwd = makeWorkspace();
+  });
+
+  afterEach(() => {
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  const readonlyCommands = [
+    'openfeel flow archive list',
+    'openfeel flow archive show v1.6.9 --json',
+    'openfeel lint fill',
+    'openfeel lint fill --json',
+    'openfeel dashboard --json',
+    'openfeel flow health --fix --dry-run',
+  ];
+  const writeCommands = [
+    'openfeel lint fill --fix-plan',
+    'openfeel dashboard',
+    'openfeel dashboard --out x.html',
+    'openfeel dashboard --open',
+    'openfeel flow archive v1.6.9',
+    'openfeel flow health --fix',
+  ];
+
+  it('只读组在三载体下均 allow（裸 openfeel 审计 shell-no-write；npx 同判定；node 载体零新增审计）', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of readonlyCommands) {
+      expect(guard(shellExecution(cwd, command)), command).toBeUndefined();
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.event, command).toBe('guard_allow');
+      expect(row.decision, command).toBe('allow');
+      expect(row.kind, command).toBe('none');
+      expect(row.reason, command).toBe('shell-no-write');
+    }
+    for (const command of readonlyCommands) {
+      const carried = command.replace(/^openfeel /, 'npx openfeel ');
+      expect(guard(shellExecution(cwd, carried)), carried).toBeUndefined();
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.kind, carried).toBe('none');
+      expect(row.reason, carried).toBe('shell-no-write');
+    }
+    const before = auditLines(cwd).length;
+    for (const command of readonlyCommands) {
+      const carried = command.replace(/^openfeel /, 'node bin/openfeel.js ');
+      expect(guard(shellExecution(cwd, carried)), carried).toBeUndefined();
+    }
+    expect(auditLines(cwd)).toHaveLength(before);
+  });
+
+  it('写组在三载体下均 deny 为 openfeel-write，且无 `flow` / `health` 假目标', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of writeCommands) {
+      for (const carried of [
+        command,
+        command.replace(/^openfeel /, 'npx openfeel '),
+        command.replace(/^openfeel /, 'node bin/openfeel.js '),
+      ]) {
+        expect(typeof guard(shellExecution(cwd, carried)), carried).toBe('string');
+        const row = auditLines(cwd).at(-1)!;
+        expect(row.event, carried).toBe('guard_deny');
+        expect(row.decision, carried).toBe('deny');
+        expect(row.kind, carried).toBe('openfeel-write');
+        expect(row.reason, carried).toBe('shell-openfeel-write');
+        expect(row.paths, carried).toEqual([]);
+      }
+    }
+  });
+
+  it('写组在 plan_review 与 exec_running 下结论字段全等（health --fix 不再随相位漂移）', () => {
+    for (const [index, command] of writeCommands.entries()) {
+      const verdicts: unknown[][] = [];
+      for (const [label, phase] of [['plan', 'plan_review'], ['exec', 'exec_running']] as const) {
+        const dir = mkdtempSync(join(tmpdir(), `openfeel-a82-${label}-${index}-`));
+        mkdirSync(join(dir, '.openfeel'), { recursive: true });
+        writeFileSync(
+          join(dir, '.openfeel', 'flow.json'),
+          JSON.stringify({ stages: { 'v1-stage-1': { phase } }, requirements: [] }),
+          'utf-8',
+        );
+        try {
+          const guard = createOpenFeelGuard({ enforce: 'project', language: 'zh-CN' });
+          expect(typeof guard(shellExecution(dir, command)), `${command} @ ${phase}`).toBe('string');
+          const row = auditLines(dir).at(-1)!;
+          expect(row.reason, `${command} @ ${phase}`).toBe('shell-openfeel-write');
+          expect(row.paths, `${command} @ ${phase}`).toEqual([]);
+          verdicts.push([row.event, row.decision, row.kind, row.reason, row.paths]);
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      }
+      expect(verdicts[0], command).toEqual(verdicts[1]);
+    }
+  });
+
+  it('只读特例不放宽相邻写形态（health --fix --json、dashboard --json 与 --out/--open 同给、lint --fix-plan、archive --dry-run）', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      'openfeel flow health --fix --json',
+      'openfeel dashboard --json --out x.html',
+      'openfeel dashboard --json --open',
+      'openfeel lint fill --fix-plan --json',
+      'openfeel flow archive --dry-run v1.6.9',
+    ]) {
+      expect(typeof guard(shellExecution(cwd, command)), command).toBe('string');
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.kind, command).toBe('openfeel-write');
+      expect(row.reason, command).toBe('shell-openfeel-write');
+      expect(row.paths, command).toEqual([]);
+    }
+    for (const command of [
+      'openfeel flow health',
+      'openfeel flow health --dry-run',
+      'openfeel flow health --fix --dry-run --json',
+    ]) {
+      expect(guard(shellExecution(cwd, command)), command).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.reason, command).toBe('shell-no-write');
+    }
+  });
+});

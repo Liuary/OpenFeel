@@ -433,6 +433,23 @@ async function main() {
     assert(/summary/.test(reqTool.description ?? ''), 'feel_req.description 应提到 add 的 summary 参数');
   });
 
+  await check('v1.6.9 / REQ-083：feel_req action=plan 参数合法（工具数仍 15）', () => {
+    const reqTool = tools.find((tool) => tool.name === 'feel_req');
+    assert(reqTool, '缺少 feel_req 工具');
+    const actions = reqTool.parameters.properties.action.enum;
+    assert(actions.includes('plan'), 'feel_req.action 缺枚举值 plan');
+    assert(reqTool.parameters.properties.force?.type === 'boolean', 'feel_req.force 应为 boolean');
+    assert(reqTool.parameters.properties.text?.type === 'string', 'feel_req.text 应为 string');
+    assert(reqTool.parameters.properties.file?.type === 'string', 'feel_req.file 应为 string');
+    assert(/action=plan| plan /.test(reqTool.description ?? ''), 'feel_req.description 应提到 action=plan');
+    assert(
+      !(reqTool.parameters.required ?? []).includes('force'),
+      'feel_req.force 不应是必填',
+    );
+    // 只扩 action 与参数，**不新增工具**（工具数仍 15）
+    assert(tools.length === 15, `工具数应保持 15，实际 ${tools.length}`);
+  });
+
   await check('v1.6.0 / REQ-057：compact 快照保留 dispatch 段（含 records）', () => {
     const compact = compactStatusSnapshot({
       focus: {},

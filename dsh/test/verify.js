@@ -1205,7 +1205,8 @@ async function main() {
     assert(before.open.every((row) => row.closing === null), 'open[] 的 closing 应为 null');
 
     // planner 已 done → 从 open[] 与 missingRoles 双双消失
-    closeDispatch(dir, planner.dispatchId, { status: 'done', summary: 'ok' }, { now: t0 + 5000 });
+    // REQ-077 B3a：summary 首行判定契约要求 done:/failed:/blocked: 前缀
+    closeDispatch(dir, planner.dispatchId, { status: 'done', summary: 'done: ok' }, { now: t0 + 5000 });
     const afterDone = dispatchSummary(dir, { stage: 'st', phase: 'p' });
     assert(afterDone.open.length === 3, `done 后 open 应 3 条，实际 ${afterDone.open.length}`);
     assert(afterDone.open.every((row) => row.dispatchId !== planner.dispatchId), '已 done 的派发不应在 open[]');
@@ -1214,7 +1215,7 @@ async function main() {
     assert(afterDone.missingRoles.includes('executor'), 'executor 未 done，应在 missingRoles');
 
     // failed 仍算未完成：executor failed → 仍在 open[] / missingRoles，closedRatio 不变
-    closeDispatch(dir, executor.dispatchId, { status: 'failed', summary: 'boom' }, { now: t0 + 6000 });
+    closeDispatch(dir, executor.dispatchId, { status: 'failed', summary: 'failed: boom' }, { now: t0 + 6000 });
     const afterFailed = dispatchSummary(dir, { stage: 'st', phase: 'p' });
     assert(afterFailed.open.length === 3, `failed 仍算未完成，open 应 3 条，实际 ${afterFailed.open.length}`);
     assert(afterFailed.missingRoles.includes('executor'), 'failed 的 executor 仍应在 missingRoles');
@@ -2337,6 +2338,103 @@ async function main() {
     const file = join(tempProject, ...String(written.path).split('/'));
     const markdown = readFileSync(file, 'utf-8');
     assert(markdown.includes(expected), '正文文件应逐字包含多行输入（含 ### / 列表 / --- / 首行空行）');
+  });
+
+  await check('REQ-083 feel_req action=plan：argv 映射（text 走临时文件）/ 参数守卫 / 返回形状', async () => {
+    /** @type {string[][]} */
+    const calls = [];
+    /** @type {string[]} */
+    const captured = [];
+    const baseDoc = {
+      schemaVersion: 1,
+      id: 'REQ-001',
+      path: '.openfeel/plan/reqs/REQ-001.plan.md',
+      created: true,
+      overwritten: false,
+      lines: 3,
+    };
+    let responseDoc = baseDoc;
+    const fakeCli = {
+      cwd: tempProject,
+      async write(argv) {
+        calls.push([...argv]);
+        const fileIndex = argv.indexOf('--file');
+        if (fileIndex >= 0) {
+          try {
+            captured.push(readFileSync(argv[fileIndex + 1], 'utf-8'));
+          } catch {
+            // 显式相对路径（file 直传）可能不存在 → 不取证
+          }
+        }
+        return { ok: true, text: JSON.stringify(responseDoc) };
+      },
+      async json() { return {}; },
+      async text() { return { text: '' }; },
+    };
+    const planTool = createTools({ cli: fakeCli }).find((tool) => tool.name === 'feel_req');
+    assert(planTool !== undefined, '缺少 feel_req 工具');
+    const run = (args) => planTool.execute({ ...args, project: tempProject }, tempExec);
+    const planText = '## 目标\n\n多行计划正文\n\n## 任务拆解\n\n- [ ] 一行\n\n## 验收判据\n\n- 写实\n';
+
+    const data = ok(await run({ action: 'plan', id: 'REQ-001', text: planText }), 'feel_req plan --text');
+    assert(calls.length === 1, `应只调用一次 CLI，实际 ${calls.length}`);
+    assert(!calls[0].includes('--text'), `多行安全通道：argv 不得出现 --text，实际 ${calls[0].join(' ')}`);
+    assert(
+      calls[0].join(' ') === `req plan REQ-001 --json --file ${calls[0][calls[0].indexOf('--file') + 1]}`,
+      `plan --text 的 argv 映射不符：${calls[0].join(' ')}`,
+    );
+    const tempPlanFile = calls[0][calls[0].indexOf('--file') + 1];
+    assert(tempPlanFile.endsWith('.md') && tempPlanFile !== 'draft-plan.md', `临时文件路径异常：${tempPlanFile}`);
+    assert(
+      captured.length === 1 && captured[0] === planText,
+      `临时文件应逐字包含计划正文，实际 ${JSON.stringify(captured)}`,
+    );
+    assert(!existsSync(tempPlanFile), `临时文件应在调用结束后清理：${tempPlanFile}`);
+    assert(data.ok === true && data.id === 'REQ-001', 'plan 返回应回填 id');
+    assert(data.path === baseDoc.path && data.lines === 3, 'plan 返回应透传 path/lines');
+    assert(data.created === true && data.overwritten === false, 'plan 返回应透传 created/overwritten');
+    assert(!('replaced' in data), '新建路径不应出现 replaced 条件键');
+
+    // file + force：直传相对路径（不写临时文件），并透传 --force / replaced
+    calls.length = 0;
+    captured.length = 0;
+    responseDoc = { ...baseDoc, created: false, overwritten: true, replaced: true };
+    const forced = ok(await run({ action: 'plan', id: 'REQ-001', file: 'draft-plan.md', force: true }), 'feel_req plan --file --force');
+    assert(
+      calls[0].join(' ') === 'req plan REQ-001 --json --file draft-plan.md --force',
+      `--file/--force 映射不符：${calls[0].join(' ')}`,
+    );
+    assert(captured.length === 0, '显式 --file 不应写临时文件');
+    assert(forced.created === false && forced.overwritten === true && forced.replaced === true, 'force 返回应透传 overwritten/replaced');
+
+    // 缺 id：requireArg 抛错（消息点明参数；在发起 CLI 之前）
+    const before = calls.length;
+    /** @type {any} */
+    let missingId;
+    try {
+      await run({ action: 'plan', text: 'x' });
+    } catch (caught) {
+      missingId = caught;
+    }
+    assert(missingId !== undefined, '缺 id 应抛错');
+    assert(/需要参数/.test(String(missingId.message)), `缺 id 的报错应点明参数，实际 ${missingId.message}`);
+
+    // 参数守卫：在发起 CLI 之前就拒绝（零 argv）
+    for (const [label, args] of [
+      ['缺 text/file', { action: 'plan', id: 'REQ-001' }],
+      ['text+file 互斥', { action: 'plan', id: 'REQ-001', text: 'x', file: 'draft-plan.md' }],
+    ]) {
+      /** @type {any} */
+      let error;
+      try {
+        await run(args);
+      } catch (caught) {
+        error = caught;
+      }
+      assert(error !== undefined, `${label} 应抛错`);
+      assert(error.code === 'FEEL_BAD_USAGE', `${label} 的 code 应为 FEEL_BAD_USAGE，实际 ${error.code}`);
+    }
+    assert(calls.length === before, '参数守卫失败时不得调用 CLI');
   });
 
   await check('非法相位推进被拒绝', async () => {

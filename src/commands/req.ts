@@ -10,7 +10,8 @@
  * 退出码：成功 0；校验 / 占用 / 存在性失败 1（恒经 `process.exitCode`）；并发写冲突 2（共享单点）。
  */
 import { Command } from 'commander';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import { t, getCliLang } from '../core/i18n.js';
 import { enforcePreflightOrFail } from './shared/preflight-gate.js';
 import { FlowManager, isFlowConcurrentError, type FlowData } from '../core/flow-manager.js';
@@ -31,7 +32,7 @@ import {
 } from '../core/req/requirement-ops.js';
 import { REQ_STATUSES, REQ_ID_PATTERN, type RequirementStatus, type RequirementPriority, type RequirementData } from '../core/req/types.js';
 import { writeRequirementBodySkeleton, updateRequirementBody, importRequirementBodySections, getRequirementBodyPath, RequirementBodyUpdateError } from '../core/req/body-file.js';
-import { writeRequirementPlanSkeleton, toRequirementPlanSeed, RequirementPlanFileError } from '../core/req/plan-file.js';
+import { writeRequirementPlanSkeleton, writeRequirementPlanContent, toRequirementPlanSeed, RequirementPlanFileError } from '../core/req/plan-file.js';
 import { computeRequirementAggregate, listLinkedStages } from '../core/req/aggregate.js';
 import { stageRequirementIds } from '../core/req/stage-links.js';
 import { runVerificationCommand, type VerificationCommandRun } from '../core/req/verify-run.js';
@@ -1974,14 +1975,17 @@ export function registerReqCommand(program: Command): void {
       }
     });
 
-  // ── req plan <id> [--force] [--json] ──（v1.6.1 / REQ-064 A64.1）
-  // 需求级计划从「照模板手写」变成一条命令生成：四节内容一律从需求正文派生（不编判据）。
+  // ── req plan <id> [--text <md> | --file <path>] [--force] [--json] ──（v1.6.1 / REQ-064 A64.1；REQ-083 新增内容写入）
+  // 需求级计划从「照模板手写」变成一条命令生成：无内容时四节一律从需求正文派生（不编判据）；
+  // 有内容时（--text / --file）逐字写入并经 `isRequirementPlanFilled` 校验（不实拒绝且零写盘）。
   req
     .command('plan <id>')
-    .description('生成需求级计划骨架（.openfeel/plan/reqs/REQ-NNN.plan.md；已存在默认拒绝，--force 覆盖）')
+    .description('生成需求级计划骨架，或写入计划内容（.openfeel/plan/reqs/REQ-NNN.plan.md；已存在默认拒绝，--force 覆盖）')
+    .option('--text <md>', '计划全文（Markdown；与 --file 二选一；须通过 isRequirementPlanFilled 写实判据）')
+    .option('--file <path>', '从文件读取计划全文（与 --text 二选一；相对路径按项目根解析）')
     .option('--force', '已存在时覆盖（会冲掉手写内容；默认拒绝且零写盘）')
     .option('--json', '以 JSON 输出 { schemaVersion, id, path, created, overwritten, lines }')
-    .action((id: string, options: { force?: boolean; json?: boolean }, command: Command) => {
+    .action((id: string, options: { text?: string; file?: string; force?: boolean; json?: boolean }, command: Command) => {
       const lang = getCliLang(process.cwd());
       const asJson = asJsonOf(options, command);
       const mgr = createManager();
@@ -2009,13 +2013,45 @@ export function registerReqCommand(program: Command): void {
         }
         return;
       }
+      // REQ-083：`--text` / `--file` 恰一 —— 都缺走原骨架生成；都给 → 参数拒绝且零写盘
+      const hasText = options.text !== undefined;
+      const hasFile = options.file !== undefined;
+      if (hasText && hasFile) {
+        if (asJson) {
+          failJson({ error: 'invalid_field', code: 'invalid_field', id, field: 'file' });
+        } else {
+          console.error('--text 与 --file 互斥：一次只能选一种计划正文来源。');
+          process.exitCode = 1;
+        }
+        return;
+      }
+      let planContent: string | undefined;
+      if (hasFile) {
+        const file = options.file as string;
+        const absolute = isAbsolute(file) ? file : resolve(process.cwd(), file);
+        try {
+          planContent = readFileSync(absolute, 'utf-8');
+        } catch {
+          if (asJson) {
+            failJson({ error: 'invalid_field', code: 'invalid_field', id, field: 'file' });
+          } else {
+            console.error(`计划文件不可读：${absolute}`);
+            process.exitCode = 1;
+          }
+          return;
+        }
+      } else if (hasText) {
+        planContent = options.text as string;
+      }
       // v1.5.6-stage-114：写前 preflight（参数 / ID / 存在性校验已在门前）
       if (!enforcePreflightOrFail(process.cwd(), lang)) return;
       try {
-        const result = writeRequirementPlanSkeleton(process.cwd(), toRequirementPlanSeed(req_), {
-          force: options.force === true,
-          by: resolveActorName(process.cwd(), undefined),
-        });
+        const result = planContent !== undefined
+          ? writeRequirementPlanContent(process.cwd(), req_.id, planContent, { force: options.force === true })
+          : writeRequirementPlanSkeleton(process.cwd(), toRequirementPlanSeed(req_), {
+            force: options.force === true,
+            by: resolveActorName(process.cwd(), undefined),
+          });
         if (asJson) {
           const doc: Record<string, unknown> = {
             id: req_.id,
@@ -2060,6 +2096,21 @@ export function registerReqCommand(program: Command): void {
             } else {
               console.error(
                 `需求计划已存在：${err.existingPath ?? ''}；如需覆盖请加 --force（会冲掉手写内容）。`,
+              );
+              process.exitCode = 1;
+            }
+            return;
+          }
+          if (err.code === 'not_filled') {
+            if (asJson) {
+              failJson({
+                error: 'plan_not_filled',
+                code: 'plan_not_filled',
+                id,
+              });
+            } else {
+              console.error(
+                `需求计划内容未通过写实判据（\`isRequirementPlanFilled\`）：需要 \`## 目标\` / \`## 任务拆解\` / \`## 验收判据\` 三节均写实；未写入（零写盘）。`,
               );
               process.exitCode = 1;
             }

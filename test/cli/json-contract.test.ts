@@ -51,6 +51,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { makeRequirementPlan } from '../fixtures/requirements.js';
 
 const REPO_SCHEMA = fileURLToPath(new URL('../../schemas/spec-driven/schema.yaml', import.meta.url));
 
@@ -603,6 +604,43 @@ describe('33 出口 JSON 契约冻结（stage-95 op-001 / stage-96 / stage-97）
     expect(readFileSync(planPath, 'utf-8')).toBe(before);
     expect(process.exitCode).toBe(1);
     process.exitCode = 0;
+  });
+
+  it('#50 req plan --text/--file：内容写入同为六键固定序；覆盖时末位 replaced', async () => {
+    seedRequirements([reqRow('REQ-001')]);
+    const content = makeRequirementPlan('REQ-001', '内容写入');
+    const d = await doc(['req', 'plan', 'REQ-001', '--text', content, '--json']);
+    expect(Object.keys(d)).toEqual(['schemaVersion', 'id', 'path', 'created', 'overwritten', 'lines']);
+    expect(d).toMatchObject({
+      id: 'REQ-001',
+      path: '.openfeel/plan/reqs/REQ-001.plan.md',
+      created: true,
+      overwritten: false,
+    });
+    const planPath = join(tmpDir, '.openfeel', 'plan', 'reqs', 'REQ-001.plan.md');
+    expect(readFileSync(planPath, 'utf-8')).toBe(content);
+    expect(process.exitCode).toBe(0);
+
+    // 未写实内容：legacy 失败形态 + exit 1 + 字节不变
+    const before = readFileSync(planPath, 'utf-8');
+    const fail = JSON.parse(await capture(['req', 'plan', 'REQ-001', '--text', '## 目标\n\n（待补充）\n', '--force', '--json'])) as Record<string, unknown>;
+    expect(fail.error).toBe('plan_not_filled');
+    expect(fail.errorKind).toBe('refusal');
+    expect(readFileSync(planPath, 'utf-8')).toBe(before);
+    expect(process.exitCode).toBe(1);
+    process.exitCode = 0;
+
+    // --file + --force 覆盖：末位追加 replaced（七键）
+    writeFileSync(join(tmpDir, 'plan-input.md'), content, 'utf-8');
+    const replaced = await doc(['req', 'plan', 'REQ-001', '--file', 'plan-input.md', '--force', '--json']);
+    expect(Object.keys(replaced)).toEqual([
+      'schemaVersion', 'id', 'path', 'created', 'overwritten', 'lines', 'replaced',
+    ]);
+    expect(replaced.created).toBe(false);
+    expect(replaced.overwritten).toBe(true);
+    expect(replaced.replaced).toBe(true);
+    expect(readFileSync(planPath, 'utf-8')).toBe(content);
+    expect(process.exitCode).toBe(0);
   });
 
   // ── #51（v1.6.1 / REQ-066 A66.3）：遵守率出口（feel_verify action=adherence 的数据源） ──

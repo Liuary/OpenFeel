@@ -91,7 +91,7 @@ OpenFeel 采用「核心层 + 适配器层」架构（`claude/`、`kilo/`、`.op
     **已知敞口**：第 4 类默认放行意味着「蓄意用未识别写法」仍能写盘（只是留痕）——
     典型是 `node <脚本>`、`npx <任意>`、`$()`/反引号里再嵌一层不透明执行；
     门禁的目标是让**默认路径**不静默 —— 需要硬保证时把宿主设成 `strict`（第 4 类也拒）；
-  - **第 4 类审计口径（v1.8.0 / REQ-080，**取代** REQ-077 B3a 的「纯读静默」）**：
+  - **第 4 类审计口径（v1.6.8 / REQ-080，**取代** REQ-077 B3a 的「纯读静默」）**：
     **审计与判定无条件** —— 第 4 类一律落 `guard_shell_unresolved`（`decision=warn`、
     `kind=undecidable`、`reason=shell-undecidable`）。审计是**安全账本**（唯一可对账证据），
     不能拿「删记录」换指标。**降噪的唯一合法对象是 stderr**：`hasWriteHint(command)` 只回答
@@ -182,7 +182,7 @@ OpenFeel 采用「核心层 + 适配器层」架构（`claude/`、`kilo/`、`.op
 - **需求导向**（v1.5.7）：阶段 = 版本容器，长期保持 `exec_running`、容纳多个需求；提示段 / `workflowGate` / 写入门禁文案统一为「无开启阶段 → 默认按当前小版本开阶段；不要每完成一个需求就推进/关闭阶段；归档/发布只在用户确认后」。需求完成门同时解耦（零关联可显式完成；关联阶段进入 `exec_running` 及之后即可完成）。
 - **多会话收束 P0**（v1.5.8 / REQ-029）：`feel_status` / `feel_next` 末位追加 `sessions`（`[{id, cwd, lastSeen, stage}]`，读 `.openfeel/dev/sessions.json`；文件缺失 → `[]`）；**每次 `feel_*` 执行**都 upsert 一条本会话心跳（读写失败静默、不阻断主流程）。该文件是运行时状态（`.gitignore` 忽略），与 CLI 侧 `src/core/dev/sessions.ts` **同一格式**（`{ schemaVersion: 1, sessions }`）；CLI 的 `autoCommitOnDone` 据此在检测到其它存活会话时跳过自动提交。
 - **完成必审验**（v1.5.8 / REQ-027）：`feel_req` 新增 `action=review`（`result`/`by`/`note`/`independent`）与 `action=verify`（`result`/`kind`/`by`/`note`/`evidence`），`feel_stage` 新增 `action=verify`（仅 archiving 相位）；需求 `done` 门要求 review + verification 均 `pass`，阶段 `archiving → done` 要求阶段验证 `pass` 且关联需求全部 `done`（`--force` 不绕过）。review 缺省按**自我审查**处理并显式传 `--self`（归档摘要标注 `self-review`）。
-- **收口不覆盖独立复核证据**（v1.8.0 / REQ-077 B4）：`feel_req action=complete` 只有**显式** `independent: true|false` 才分别透传 `--independent` / `--self`；不传则两个旗标都不送——旧行为恒送 `--self`，于是「无 flag 收口」在适配器层变成显式自审，把已存在的独立复核证据（`review.by` / `independent` / `verification.kind` / `evidence`）洗掉。CLI 侧同义：已有 `review.independent=true` 且无显式旗标 → review / verification 原样保留，只推进状态与门（显式 `--self` 才降级并打一行 warn）。
+- **收口不覆盖独立复核证据**（v1.6.6 / REQ-077 B4）：`feel_req action=complete` 只有**显式** `independent: true|false` 才分别透传 `--independent` / `--self`；不传则两个旗标都不送——旧行为恒送 `--self`，于是「无 flag 收口」在适配器层变成显式自审，把已存在的独立复核证据（`review.by` / `independent` / `verification.kind` / `evidence`）洗掉。CLI 侧同义：已有 `review.independent=true` 且无显式旗标 → review / verification 原样保留，只推进状态与门（显式 `--self` 才降级并打一行 warn）。
 - **需求随版本归档 + 发布门**（v1.5.8 / REQ-030）：归档前先 `feel_req action=release-check`（只读，恒 exit 0）；该版本仍有未完成需求时缺省拒绝归档，先 `feel_req action=rollover`（`from`/`to`/`id`|`all`）顺延，或 `feel_archive action=create` 显式 `allow_unfinished=true`。归档会把该版本**终态**需求移入归档文件；`feel_req action=list` 传 `include_archived=true` 合并查看，`action=show` 对已归档需求回退读归档文件（`archived: true`）。需求 ID 由 `flow.json.meta.last_req_seq` 单调分配，归档后不复用。
 
 ## v1.6.0：派发台账、提示词预算与每轮提醒
@@ -238,7 +238,7 @@ spike 原始证据（含 upgrade 条件）见 `.openfeel/tmp/stage-132/spike.md`
 | `feel_dispatch` | **`action=finish`**：按 `dispatchId` **原地补写** `closing{status:'done'\|'failed', artifacts[], durationMs, summary}` + 行顶层 `closedAt`；行数 / 行序 / 其余行字节不变；重复 finish 内容相同 → `ok:true, changed:false`（`ts` / `closing` / `closedAt` 不二次改写）；未知 id → 报错。`durationMs` 缺省 = `now - Date.parse(ts)`（非负整数，解析失败 → 0）。 |
 | `feel_status` | `dispatch` 汇总升到 **7 键**：`{required, total, sincePhase, open[], closedRatio, missingRoles, records[]}`（旧四键保留）。`open[]` = 当前 `stage` 范围内无 `closing` 或 `closing.status!=='done'` 的派发；`closedRatio` = `closing.status==='done'` 条数 / `total`（`total===0` → `null`，不出现 NaN）；`missingRoles` **改按 `closing.status==='done'`** 判定（旧「有 record 即算」作废）；`records[]` 透出 `closing` / `closedAt`。 |
 | `feel_verify` | **`action=adherence`**：调 `openfeel lint adherence --json`（CLI 出口 #51），返回四指标 `{main_write_ratio, subagent_per_req, sync_gap, violation_rate}`，每键 `{value, definition}`；样本不足 → `value:null` 且不抛错。**不新增工具、不新增 `openfeel verify` 顶层命令**。（v1.6.5 起 `action` 枚举另含 `config_unset`，见 `## v1.6.5`） |
-| `feel_req` | `action=body`（v1.6.0 起；v1.6.1 起 `text` **走 `os.tmpdir()` 临时文件 + `--file`**，argv 零 `--text`，`finally` 清理）；`action=add` 可带 `plan` 参数写正文 `## 初步规划` 小节。**已知缺口**：适配器当前没有 `action=plan`，也没有 `body --from` 透传——需求级计划请用 `openfeel req plan <id> [--force]`（CLI 出口 #50），多节导入请用 `openfeel req body <id> --from <md>`。 |
+| `feel_req` | `action=body`（v1.6.0 起；v1.6.1 起 `text` **走 `os.tmpdir()` 临时文件 + `--file`**，argv 零 `--text`，`finally` 清理）；`action=add` 可带 `plan` 参数写正文 `## 初步规划` 小节；**`action=plan`（v1.6.9 / REQ-083）写入需求级计划内容**：`id` + `text`/`file` 二选一（`text` 走 `os.tmpdir()` 临时文件 + `--file`，argv 零 `--text`，`finally` 清理），`force` 覆盖已存在计划；写实判据 `isRequirementPlanFilled`，失败 `FeelError` 且零写盘；成功返回 `{ok,id,path,lines,created,overwritten}`（覆盖时末尾 `replaced:true`）。**已知缺口**：适配器仍无 `body --from` 透传——多节导入请用 `openfeel req body <id> --from <md>`。 |
 
 ### 派发台账 schema v2（`.openfeel/dev/dispatch.jsonl`）
 
@@ -338,6 +338,8 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
   node scripts/release.mjs --dry-run 2>/dev/null | Out-Null                       # 同 release-dry-run-allowlisted
   ```
 
+  - **PowerShell 尾说明**：上面示例中的 `Select-Object -First 2` / `Out-Null` 是 PowerShell 的管道尾（白名单容忍的只读消费者）；bash 等价写法为 `head -n 2` / `>/dev/null`（同样放行）。
+
 - **已知失效边界（回落正文分类 → 非 exec 相位被拒；拿不到白名单 reason）**：
   - 带**非空目标**的重定向：`--dry-run > out.txt`、`--bump patch --confirm 2>err.log`（真实落盘写，必须继续走写目标门）；
   - 输入重定向：`--dry-run < input.txt`（改变脚本 stdin 来源，保持 fail-closed）；
@@ -378,8 +380,8 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
 ```bash
 cd dsh
 node test/contract.js      # 55 — DSH schema 契约（真实 assertSupportedJsonSchema；2026-11-27 实测）
-node test/verify.js        # 137 — 行为（真实 CLI + 真实 .openfeel 副本；2026-11-27 实测）
-node test/guard.js         # 198 — 写入门禁（fake ToolExecution + 临时工作区；2026-11-27 实测）
+node test/verify.js        # 138 — 行为（真实 CLI + 真实 .openfeel 副本；2026-12-15 实测）
+node test/guard.js         # 216 — 写入门禁（fake ToolExecution + 临时工作区；2026-12-15 实测）
 node test/preflight.js     # 10 — 写前自愈（账本窗口与写入前刷新；2026-11-27 实测）
 node test/integration.js   # 真实注册表：真 cordis + 真 ToolRuntime 挂载（取不到 tools 服务时跳过，exit 0）
 ```

@@ -4,6 +4,11 @@
 
 OpenFeel 是配合 DSH、Claude Code、opencode 这类 AI 编程工具使用的命令行工具。它自己不写代码，只负责记录开发过程，约束 AI 做事的先后顺序。
 
+> ⚠️ **通道声明（人类外部终端 vs DSH agent）**
+> - **人类外部终端**：可直接执行 `openfeel …` 写命令（`req add` / `req body` / `req plan` / `flow advance` / `stage verify` / `config set` …）以及 `init` / `setup` / `update` / `migrate`。
+> - **DSH / Feel Mode 下的 agent**：写状态一律用 `feel_*` 工具（`feel_req` / `feel_flow` / `feel_stage` / `feel_dev` 等）；经 shell 跑 `openfeel` 写命令会被 guard 判 `shell-openfeel-write` 拒绝（shell 通道只读）。
+> - 本文中的 `openfeel …` 写命令示例是给人类终端用的；`openfeel dev sync` 同属人类终端入口，agent 用 `feel_dev action=sync`。
+
 ## 它解决两个问题
 
 一是 AI 聊久了会忘事。对话有长度上限，聊多了前面的内容就会丢；换个新会话，AI 就不记得项目做到哪、下一步该干什么。OpenFeel 把进度记在项目文件夹里，换会话后让 AI 读一下记录就能接着做。
@@ -117,5 +122,4 @@ openfeel setup --tools dsh    # 2. 部署到 DSH profile（默认全部；可 --
 - **v1.3.3 修复（fast 结构性缺口）**：fast 快线新增**返工边** `review_passed → exec_running`（`flow advance --reason` 落审计）；无 op 的 fast 阶段可用 `flow review add --stage <id>` 挂**阶段级 REV**；写入门禁对**空仓新增文件**与 `docs/**` / doc-note 放行（源码仍要求 `exec_running`）；`plan stage add` 后**原子聚焦**。阶段 ID 归一化与 `plan/` 目录映射见 [docs/commands.md](docs/commands.md)。
 
 完整中文文档：[README.zh-CN.md](README.zh-CN.md)（含 Claude Code / DSH 适配器、命令参考与核心概念）
-
 

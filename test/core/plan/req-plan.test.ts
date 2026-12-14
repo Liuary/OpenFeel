@@ -18,10 +18,12 @@ import {
   readRequirementPlanTitle,
   toRequirementPlanSeed,
   writeRequirementPlanSkeleton,
+  writeRequirementPlanContent,
   RequirementPlanFileError,
 } from '../../../src/core/req/plan-file.js';
 import { getRequirementPlanRelPath } from '../../../src/core/plan/path.js';
 import { extractSection, isRequirementPlanFilled } from '../../../src/core/plan/filled.js';
+import { makeRequirementPlan } from '../../fixtures/requirements.js';
 
 const FILLED_SUMMARY =
   '把需求级计划从手写模板变成一条命令生成：骨架内容全部从需求正文派生，判据仍由 filled.ts 单点判定。';
@@ -179,6 +181,69 @@ describe('需求级计划骨架（v1.6.1 / REQ-064）', () => {
     expect(result.overwritten).toBe(true);
     expect(result.filled).toBe(true);
     expect(readFileSync(planPath(), 'utf-8')).toContain('2026-03-03T00:00:00.000Z');
+  });
+
+  // ═══ REQ-083：内容写入原语 writeRequirementPlanContent ═══
+
+  it('REQ-083 内容写入：逐字落盘 + filled:true + 字段与骨架同形', () => {
+    const content = makeRequirementPlan('REQ-001', '内容写入');
+    const result = writeRequirementPlanContent(tmpDir, 'REQ-001', content);
+
+    expect(result.path).toBe('.openfeel/plan/reqs/REQ-001.plan.md');
+    expect(result.created).toBe(true);
+    expect(result.overwritten).toBe(false);
+    expect(result.lines).toBe(content.split(/\r?\n/).length);
+    expect(result.filled).toBe(true);
+    expect(readFileSync(planPath(), 'utf-8')).toBe(content);
+  });
+
+  it('REQ-083 未写实内容 → not_filled 且零写盘（新建路径不落盘）', () => {
+    let error: unknown;
+    try {
+      writeRequirementPlanContent(tmpDir, 'REQ-001', '# 计划\n\n## 目标\n\n（待补充）\n');
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(RequirementPlanFileError);
+    expect((error as RequirementPlanFileError).code).toBe('not_filled');
+    expect(existsSync(planPath())).toBe(false);
+  });
+
+  it('REQ-083 未写实内容即使 --force 也不覆盖既有计划（字节不变）', () => {
+    const content = makeRequirementPlan('REQ-001', '内容写入');
+    writeRequirementPlanContent(tmpDir, 'REQ-001', content);
+
+    let error: unknown;
+    try {
+      writeRequirementPlanContent(tmpDir, 'REQ-001', '## 目标\n\n（待补充）\n', { force: true });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(RequirementPlanFileError);
+    expect((error as RequirementPlanFileError).code).toBe('not_filled');
+    expect(readFileSync(planPath(), 'utf-8')).toBe(content);
+  });
+
+  it('REQ-083 内容写入已存在默认拒绝 exists；--force 才覆盖', () => {
+    const first = makeRequirementPlan('REQ-001', '第一次');
+    writeRequirementPlanContent(tmpDir, 'REQ-001', first);
+
+    let error: unknown;
+    try {
+      writeRequirementPlanContent(tmpDir, 'REQ-001', makeRequirementPlan('REQ-001', '第二次'));
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(RequirementPlanFileError);
+    expect((error as RequirementPlanFileError).code).toBe('exists');
+    expect(readFileSync(planPath(), 'utf-8')).toBe(first);
+
+    const second = makeRequirementPlan('REQ-001', '第二次');
+    const result = writeRequirementPlanContent(tmpDir, 'REQ-001', second, { force: true });
+    expect(result.created).toBe(false);
+    expect(result.overwritten).toBe(true);
+    expect(result.filled).toBe(true);
+    expect(readFileSync(planPath(), 'utf-8')).toBe(second);
   });
 
   // ═══ 3. 标题解析 / 种子转换 ═══

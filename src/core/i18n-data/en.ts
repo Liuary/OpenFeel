@@ -1209,8 +1209,10 @@ export const help: I18nDomain = {
   'req.body.json':       { key: 'help.req.body.json',       zh: '', en: 'Output JSON { schemaVersion, id, section, path, lines, created }' },
   // v1.6.1 / REQ-064: req body --from + req plan (requirement-level plan generation)
   'req.body.from':       { key: 'help.req.body.from',       zh: '', en: 'Import several business sections at once from a Markdown file split by ## (mutually exclusive with --section/--text/--file)' },
-  'req.plan':            { key: 'help.req.plan',            zh: '', en: 'Generate the requirement-level plan skeleton (four sections; refuses to overwrite unless --force)' },
+  'req.plan':            { key: 'help.req.plan',            zh: '', en: 'Generate the requirement-level plan skeleton or write plan content (refuses to overwrite unless --force)' },
   'req.plan.argid':      { key: 'help.req.plan.argid',      zh: '', en: 'Requirement ID (e.g. REQ-001)' },
+  'req.plan.text':       { key: 'help.req.plan.text',       zh: '', en: 'Full plan text (Markdown; mutually exclusive with --file; must pass the isRequirementPlanFilled check)' },
+  'req.plan.file':       { key: 'help.req.plan.file',       zh: '', en: 'Read the full plan text from a file (mutually exclusive with --text; relative paths resolve from the project root)' },
   'req.plan.force':      { key: 'help.req.plan.force',      zh: '', en: 'Overwrite an existing plan (discards hand-written content; default refuses and writes nothing)' },
   'req.plan.json':       { key: 'help.req.plan.json',       zh: '', en: 'Output JSON { schemaVersion, id, path, created, overwritten, lines } (adds replaced:true at the end when --force overwrites an existing plan; 7 keys in that case)' },
   'req.add.problem':     { key: 'help.req.add.problem',     zh: '', en: 'Body section ## 问题 (v1.6.0: filled body)' },

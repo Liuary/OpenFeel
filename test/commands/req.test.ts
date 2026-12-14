@@ -30,7 +30,8 @@ import { initProject } from '../../src/core/init.js';
 import { hasKey, t } from '../../src/core/i18n.js';
 import { FlowManager, FlowConcurrentModificationError } from '../../src/core/flow-manager.js';
 import { getAllowedNextStatuses } from '../../src/core/req/requirement-ops.js';
-import { extractSection, isRequirementBodyFilled } from '../../src/core/plan/filled.js';
+import { extractSection, isRequirementBodyFilled, isRequirementPlanFilled } from '../../src/core/plan/filled.js';
+import { makeRequirementPlan } from '../fixtures/requirements.js';
 import { REQ_STATUSES } from '../../src/core/req/types.js';
 import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -1222,7 +1223,7 @@ describe('req 命令组（stage-82）', () => {
     expect(err()).toContain('flow.json 未初始化');
   });
 
-  it('T-C3 help 键双向逐键断言（115 键）：正向 hasKey + 反向命令树 ⊆ 期望 + applyHelpI18n 生效', async () => {
+  it('T-C3 help 键双向逐键断言（117 键）：正向 hasKey + 反向命令树 ⊆ 期望 + applyHelpI18n 生效', async () => {
     const EXPECTED = [
       'help.req',
       'help.req.add', 'help.req.add.argtitle', 'help.req.add.targetVersion', 'help.req.add.priority', 'help.req.add.workflowMode',
@@ -1277,9 +1278,10 @@ describe('req 命令组（stage-82）', () => {
       'help.req.body.file', 'help.req.body.append', 'help.req.body.replace', 'help.req.body.json',
       // v1.6.1 / REQ-064：req body --from（多节导入）与 req plan（需求级计划生成）
       'help.req.body.from',
-      'help.req.plan', 'help.req.plan.argid', 'help.req.plan.force', 'help.req.plan.json',
+      'help.req.plan', 'help.req.plan.argid', 'help.req.plan.text', 'help.req.plan.file',
+      'help.req.plan.force', 'help.req.plan.json',
     ];
-    expect(EXPECTED).toHaveLength(115);
+    expect(EXPECTED).toHaveLength(117);
 
     // ① 正向：zh / en 双侧 hasKey
     for (const k of EXPECTED) {
@@ -3731,5 +3733,66 @@ describe('v1.6.0-stage-132 T4 正文门 / T7 需求级计划门（CLI）', () =>
     expect(d.requirements[0].plan_waiver).toMatchObject({ reason: 'complete-force' });
     expect(d.log.some((e: any) => e.action === 'requirement_plan_forced')).toBe(true);
   });
-});
 
+  // ═══ REQ-083：req plan --text / --file（内容写入通道） ═══
+
+  it('REQ-083 req plan --text / --file：成功、互斥、缺失、写实校验与 --json', async () => {
+    await safeParse(['req', 'add', '计划内容写入']);
+    expect(process.exitCode).toBe(0);
+    resetCapture();
+    const planPath = join(tmpDir, '.openfeel', 'plan', 'reqs', 'REQ-001.plan.md');
+
+    // --text 成功：JSON 六键固定序 + 逐字落盘 + 写实判据为真
+    await safeParse(['req', 'plan', 'REQ-001', '--text', FILLED_REQ_PLAN, '--json']);
+    expect(process.exitCode).toBe(0);
+    const doc = JSON.parse(out()) as Record<string, unknown>;
+    expect(Object.keys(doc)).toEqual(['schemaVersion', 'id', 'path', 'created', 'overwritten', 'lines']);
+    expect(doc.created).toBe(true);
+    expect(doc.overwritten).toBe(false);
+    expect(readFileSync(planPath, 'utf-8')).toBe(FILLED_REQ_PLAN);
+    expect(isRequirementPlanFilled(readFileSync(planPath, 'utf-8'))).toBe(true);
+
+    // --file 成功（相对项目根；--force 覆盖）：replaced:true 七键
+    const fileContent = makeRequirementPlan('REQ-001', '文件写入');
+    writeFileSync(join(tmpDir, 'req-plan-input.md'), fileContent, 'utf-8');
+    resetCapture();
+    await safeParse(['req', 'plan', 'REQ-001', '--file', 'req-plan-input.md', '--force', '--json']);
+    expect(process.exitCode).toBe(0);
+    const fileDoc = JSON.parse(out()) as Record<string, unknown>;
+    expect(Object.keys(fileDoc)).toEqual([
+      'schemaVersion', 'id', 'path', 'created', 'overwritten', 'lines', 'replaced',
+    ]);
+    expect(fileDoc.replaced).toBe(true);
+    expect(readFileSync(planPath, 'utf-8')).toBe(fileContent);
+
+    // --text 与 --file 互斥：exit 1 + 零写盘
+    resetCapture();
+    await safeParse([
+      'req', 'plan', 'REQ-001', '--text', FILLED_REQ_PLAN, '--file', 'req-plan-input.md', '--force', '--json',
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect((JSON.parse(out()) as Record<string, unknown>).error).toBe('invalid_field');
+    expect(readFileSync(planPath, 'utf-8')).toBe(fileContent);
+
+    // --file 缺失：exit 1 + invalid_field + 零写盘
+    resetCapture();
+    await safeParse(['req', 'plan', 'REQ-001', '--file', 'missing-plan.md', '--force', '--json']);
+    expect(process.exitCode).toBe(1);
+    expect((JSON.parse(out()) as Record<string, unknown>).error).toBe('invalid_field');
+    expect(readFileSync(planPath, 'utf-8')).toBe(fileContent);
+
+    // 写实校验不过：--force 也拒绝 + plan_not_filled + 字节不变
+    resetCapture();
+    await safeParse(['req', 'plan', 'REQ-001', '--text', '## 目标\n\n（待补充）\n', '--force', '--json']);
+    expect(process.exitCode).toBe(1);
+    expect((JSON.parse(out()) as Record<string, unknown>).error).toBe('plan_not_filled');
+    expect(readFileSync(planPath, 'utf-8')).toBe(fileContent);
+
+    // 已存在且未 --force：plan_exists + 字节不变
+    resetCapture();
+    await safeParse(['req', 'plan', 'REQ-001', '--text', FILLED_REQ_PLAN, '--json']);
+    expect(process.exitCode).toBe(1);
+    expect((JSON.parse(out()) as Record<string, unknown>).error).toBe('plan_exists');
+    expect(readFileSync(planPath, 'utf-8')).toBe(fileContent);
+  });
+});

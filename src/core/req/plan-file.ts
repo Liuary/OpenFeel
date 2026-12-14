@@ -42,9 +42,10 @@ const PLAN_PLACEHOLDER = '（待补充）';
 /**
  * 计划文件错误码（命令层据此映射 exit 1 / legacy envelope；零业务校验）。
  * - `exists`：目标计划已存在且未 `--force` —— **零写盘**
- * - `invalid_field`：seed 非法（空 ID / 空标题）
+ * - `invalid_field`：seed / 输入非法（空 ID / 空标题 / 不可读文件）
+ * - `not_filled`：正文内容未通过 `isRequirementPlanFilled` 写实判据 —— **零写盘**
  */
-export type RequirementPlanFileErrorCode = 'exists' | 'invalid_field';
+export type RequirementPlanFileErrorCode = 'exists' | 'invalid_field' | 'not_filled';
 
 /** 计划文件失败（携稳定错误码；命令层只做映射） */
 export class RequirementPlanFileError extends Error {
@@ -298,6 +299,60 @@ export function writeRequirementPlanSkeleton(
   const content = buildRequirementPlanSkeleton(projectPath, seed, options);
   // 路径单点：相对路径来自 `path.ts` 的 getRequirementPlanRelPath，绝对路径只由它 resolve 派生
   const relPath = getRequirementPlanRelPath(seed.id);
+  const target = existingPath ?? resolve(projectPath, relPath);
+  atomicWriteFileSync(target, content);
+  const written = readFileSync(target, 'utf-8');
+  return {
+    path: relPath,
+    created: existingPath === null,
+    overwritten: existingPath !== null,
+    lines: content.split(/\r?\n/).length,
+    filled: isRequirementPlanFilled(written),
+  };
+}
+
+/**
+ * 写入需求级计划**内容**（`req plan <id> --text <md> | --file <path>` 的唯一写入口）。
+ *
+ * - 正文先经 `isRequirementPlanFilled`（`filled.ts` 单点，不另写四节 / 字数规则）校验：
+ *   不实 → 抛 `not_filled`，**零写盘**；
+ * - 已存在且未 `force` → 抛 `exists`（**零写盘**）；
+ * - `force` → 覆盖（`overwritten:true`）；内容**逐字落盘**（不追加、不裁剪）；
+ * - 路径单点：与骨架同源（`findRequirementPlanPath` / `getRequirementPlanRelPath`），
+ *   单次 `atomicWriteFileSync` 落盘；
+ * - 写后读回自检 `isRequirementPlanFilled` 进返回值 `filled`（与骨架返回同形）。
+ *
+ * @param projectPath 项目根
+ * @param id 需求 ID（REQ-NNN）
+ * @param content 计划全文（Markdown）
+ * @param options `force`（覆盖已存在计划；缺省 false）
+ */
+export function writeRequirementPlanContent(
+  projectPath: string,
+  id: string,
+  content: string,
+  options: Pick<WriteRequirementPlanOptions, 'force'> = {},
+): WriteRequirementPlanResult {
+  if (typeof id !== 'string' || id.trim() === '') {
+    throw new RequirementPlanFileError('invalid_field', 'Requirement id is required');
+  }
+  const trimmedId = id.trim();
+  if (typeof content !== 'string' || !isRequirementPlanFilled(content)) {
+    throw new RequirementPlanFileError(
+      'not_filled',
+      'Requirement plan content is not filled (`## 目标` / `## 任务拆解` / `## 验收判据` must all be filled)',
+    );
+  }
+  const existingPath = findRequirementPlanPath(projectPath, trimmedId);
+  if (existingPath !== null && options.force !== true) {
+    throw new RequirementPlanFileError(
+      'exists',
+      `Requirement plan already exists: ${existingPath}`,
+      existingPath,
+    );
+  }
+  // 路径单点：相对路径来自 `path.ts` 的 getRequirementPlanRelPath，绝对路径只由它 resolve 派生
+  const relPath = getRequirementPlanRelPath(trimmedId);
   const target = existingPath ?? resolve(projectPath, relPath);
   atomicWriteFileSync(target, content);
   const written = readFileSync(target, 'utf-8');

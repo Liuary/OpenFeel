@@ -284,4 +284,135 @@ describe('req plan（v1.6.1 / REQ-064）', () => {
     expect(isRequirementPlanFilled(content)).toBe(false);
     expect(err()).toContain('写实判据');
   });
+
+  // ═══ 5. REQ-083：--text / --file 内容写入 ═══
+
+  it('REQ-083 --text 成功：逐字落盘 + JSON 六键固定序 + isRequirementPlanFilled=true', async () => {
+    await createFilledRequirement();
+    const content = makeRequirementPlan('REQ-001', '内容写入');
+    await safeParse(['req', 'plan', 'REQ-001', '--text', content, '--json']);
+
+    expect(process.exitCode).toBe(0);
+    const doc = JSON.parse(out()) as Record<string, unknown>;
+    expect(Object.keys(doc)).toEqual(['schemaVersion', 'id', 'path', 'created', 'overwritten', 'lines']);
+    expect(doc.id).toBe('REQ-001');
+    expect(doc.path).toBe('.openfeel/plan/reqs/REQ-001.plan.md');
+    expect(doc.created).toBe(true);
+    expect(doc.overwritten).toBe(false);
+    expect('replaced' in doc).toBe(false);
+    const written = readFileSync(planPath(), 'utf-8');
+    expect(written).toBe(content);
+    expect(doc.lines).toBe(content.split(/\r?\n/).length);
+    expect(isRequirementPlanFilled(written)).toBe(true);
+  });
+
+  it('REQ-083 --file 成功：相对项目根读取 + 逐字落盘', async () => {
+    await createFilledRequirement();
+    const content = makeRequirementPlan('REQ-001', '文件写入');
+    writeFileSync(join(tmpDir, 'plan-input.md'), content, 'utf-8');
+    await safeParse(['req', 'plan', 'REQ-001', '--file', 'plan-input.md', '--json']);
+
+    expect(process.exitCode).toBe(0);
+    const doc = JSON.parse(out()) as Record<string, unknown>;
+    expect(Object.keys(doc)).toEqual(['schemaVersion', 'id', 'path', 'created', 'overwritten', 'lines']);
+    expect(readFileSync(planPath(), 'utf-8')).toBe(content);
+    expect(isRequirementPlanFilled(readFileSync(planPath(), 'utf-8'))).toBe(true);
+  });
+
+  it('REQ-083 --text 与 --file 互斥：exit 1 + invalid_field + 零写盘', async () => {
+    await createFilledRequirement();
+    writeFileSync(join(tmpDir, 'plan-input.md'), makeRequirementPlan('REQ-001', '文件'), 'utf-8');
+    await safeParse([
+      'req', 'plan', 'REQ-001', '--text', makeRequirementPlan('REQ-001', '文本'),
+      '--file', 'plan-input.md', '--json',
+    ]);
+
+    expect(process.exitCode).toBe(1);
+    const doc = JSON.parse(out()) as Record<string, unknown>;
+    expect(doc.error).toBe('invalid_field');
+    expect(existsSync(planPath())).toBe(false);
+    expect(err()).toBe('');
+  });
+
+  it('REQ-083 --file 不存在/不可读：exit 1 + invalid_field + 零写盘', async () => {
+    await createFilledRequirement();
+    await safeParse(['req', 'plan', 'REQ-001', '--file', 'no-such-plan.md', '--json']);
+
+    expect(process.exitCode).toBe(1);
+    const doc = JSON.parse(out()) as Record<string, unknown>;
+    expect(doc.error).toBe('invalid_field');
+    expect(existsSync(planPath())).toBe(false);
+
+    resetCapture();
+    await safeParse(['req', 'plan', 'REQ-001', '--file', 'no-such-plan.md']);
+    expect(process.exitCode).toBe(1);
+    expect(err()).toContain('计划文件不可读');
+    expect(existsSync(planPath())).toBe(false);
+  });
+
+  it('REQ-083 未写实 --text：exit 1 + plan_not_filled + 零写盘（human 文案含写实判据）', async () => {
+    await createFilledRequirement();
+    const notFilled = '## 目标\n\n（待补充）\n\n## 任务拆解\n\n（待补充）\n\n## 验收判据\n\n（待补充）\n';
+    await safeParse(['req', 'plan', 'REQ-001', '--text', notFilled, '--json']);
+
+    expect(process.exitCode).toBe(1);
+    const doc = JSON.parse(out()) as Record<string, unknown>;
+    expect(doc.error).toBe('plan_not_filled');
+    expect(doc.errorKind).toBe('refusal');
+    expect(existsSync(planPath())).toBe(false);
+    expect(err()).toBe('');
+
+    resetCapture();
+    await safeParse(['req', 'plan', 'REQ-001', '--text', notFilled]);
+    expect(process.exitCode).toBe(1);
+    expect(err()).toContain('写实判据');
+    expect(existsSync(planPath())).toBe(false);
+  });
+
+  it('REQ-083 未写实 --text 不覆盖已有计划（字节不变）', async () => {
+    await createFilledRequirement();
+    await safeParse(['req', 'plan', 'REQ-001']);
+    const before = readFileSync(planPath(), 'utf-8');
+    resetCapture();
+
+    await safeParse(['req', 'plan', 'REQ-001', '--text', '## 目标\n\n（待补充）\n', '--force']);
+    expect(process.exitCode).toBe(1);
+    expect(err()).toContain('写实判据');
+    expect(readFileSync(planPath(), 'utf-8')).toBe(before);
+  });
+
+  it('REQ-083 已有计划：--text 无 --force → plan_exists 字节不变；--force → replaced:true 七键', async () => {
+    await createFilledRequirement();
+    await safeParse(['req', 'plan', 'REQ-001']);
+    const before = readFileSync(planPath(), 'utf-8');
+    resetCapture();
+    const content = makeRequirementPlan('REQ-001', '覆盖写入');
+
+    await safeParse(['req', 'plan', 'REQ-001', '--text', content, '--json']);
+    expect(process.exitCode).toBe(1);
+    const fail = JSON.parse(out()) as Record<string, unknown>;
+    expect(fail.error).toBe('plan_exists');
+    expect(readFileSync(planPath(), 'utf-8')).toBe(before);
+
+    resetCapture();
+    await safeParse(['req', 'plan', 'REQ-001', '--text', content, '--force', '--json']);
+    expect(process.exitCode).toBe(0);
+    const doc = JSON.parse(out()) as Record<string, unknown>;
+    expect(Object.keys(doc)).toEqual([
+      'schemaVersion', 'id', 'path', 'created', 'overwritten', 'lines', 'replaced',
+    ]);
+    expect(doc.created).toBe(false);
+    expect(doc.overwritten).toBe(true);
+    expect(doc.replaced).toBe(true);
+    expect(readFileSync(planPath(), 'utf-8')).toBe(content);
+  });
+
+  it('REQ-083 空内容 --text：exit 1 + plan_not_filled + 零写盘', async () => {
+    await createFilledRequirement();
+    await safeParse(['req', 'plan', 'REQ-001', '--text', '', '--json']);
+    expect(process.exitCode).toBe(1);
+    const doc = JSON.parse(out()) as Record<string, unknown>;
+    expect(doc.error).toBe('plan_not_filled');
+    expect(existsSync(planPath())).toBe(false);
+  });
 });

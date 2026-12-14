@@ -1124,10 +1124,10 @@ export function createTools(context) {
   const feelReq = {
     name: 'feel_req',
     description:
-      '需求分发系统（openfeel req，7 状态）。action=add 创建需求（ID 自动分配，**单调计数器 meta.last_req_seq**：归档移走条目后也不复用 ID；可带 summary / problem / goal / acceptance / plan 一步写入正文小节——正文门要求 `## 摘要` 与 `## 目标与验收` 都写实，缺 summary 时 add start=true 会被 REQ_BODY 拦）；body 写入需求正文的业务小节（`.openfeel/requirements/*.md` 是 guard 受保护路径，`feel_req action=body` 是唯一写入口：section 必填，text 与 file 二选一，append/replace 互斥）；list 过滤列表（include_archived=true 合并已随版本归档的需求）；show 详情（已归档需求回退读归档文件）；board 看板（7 组固定顺序）；next 推荐下一个可接取需求；claim 认领（占用校验、无 TTL）；release 释放；set 更新白名单字段；link 关联/解绑阶段；advance 显式推进状态（**done 门：关联阶段须已进入 exec_running 及之后相位即可完成——阶段是版本容器，不必先 done**）；split 拆分（子需求直接入 scheduled，父需求仅留 parent_id 溯源）；review 记录需求审查；verify 记录需求验证（**v1.5.8 完成必审验：done 门额外要求 review.result=pass 且 verification.result=pass**）；release-check 发布门（软，只读）：列出该版本 done / 未完成 / 其它需求；rollover 顺延：把未完成需求的 target_version 改到新版本并记录 carried_from。',
+      '需求分发系统（openfeel req，7 状态）。action=add 创建需求（ID 自动分配，**单调计数器 meta.last_req_seq**：归档移走条目后也不复用 ID；可带 summary / problem / goal / acceptance / plan 一步写入正文小节——正文门要求 `## 摘要` 与 `## 目标与验收` 都写实，缺 summary 时 add start=true 会被 REQ_BODY 拦）；body 写入需求正文的业务小节（`.openfeel/requirements/*.md` 是 guard 受保护路径，`feel_req action=body` 是唯一写入口：section 必填，text 与 file 二选一，append/replace 互斥）；plan 写入需求级计划内容（`.openfeel/plan/reqs/REQ-NNN.plan.md`）：id 必填，text 与 file 二选一（text 走临时文件），须通过写实判据，force 覆盖已存在计划；list 过滤列表（include_archived=true 合并已随版本归档的需求）；show 详情（已归档需求回退读归档文件）；board 看板（7 组固定顺序）；next 推荐下一个可接取需求；claim 认领（占用校验、无 TTL）；release 释放；set 更新白名单字段；link 关联/解绑阶段；advance 显式推进状态（**done 门：关联阶段须已进入 exec_running 及之后相位即可完成——阶段是版本容器，不必先 done**）；split 拆分（子需求直接入 scheduled，父需求仅留 parent_id 溯源）；review 记录需求审查；verify 记录需求验证（**v1.5.8 完成必审验：done 门额外要求 review.result=pass 且 verification.result=pass**）；release-check 发布门（软，只读）：列出该版本 done / 未完成 / 其它需求；rollover 顺延：把未完成需求的 target_version 改到新版本并记录 carried_from。',
     parameters: {
-      action: stringEnum(['add', 'body', 'list', 'show', 'board', 'next', 'claim', 'release', 'set', 'link', 'advance', 'split', 'review', 'verify', 'complete', 'waive', 'trivial', 'release-check', 'rollover'], '操作。', { required: true }),
-      id: string('需求 ID（如 REQ-001）。show/claim/release/set/advance/split/review/verify/rollover 必需（rollover 与 all 互斥）。'),
+      action: stringEnum(['add', 'body', 'plan', 'list', 'show', 'board', 'next', 'claim', 'release', 'set', 'link', 'advance', 'split', 'review', 'verify', 'complete', 'waive', 'trivial', 'release-check', 'rollover'], '操作。', { required: true }),
+      id: string('需求 ID（如 REQ-001）。show/claim/release/set/advance/split/review/verify/rollover/plan 必需（rollover 与 all 互斥）。'),
       title: string('需求标题（add 必需；set 为改标题）。'),
       target_version: string('预估版本（如 v1.3.0；纯展示/过滤维度，非门禁）。'),
       priority: stringEnum(REQ_PRIORITIES, '优先级。'),
@@ -1164,8 +1164,9 @@ export function createTools(context) {
       revoke: boolean('waive / trivial 时撤销标记。'),
       // v1.6.0 / REQ-055（T2）：需求正文的唯一写入口（`.openfeel/requirements/*.md` 是受保护路径）
       section: string('req body 的小节名（如 摘要 / 目标与验收；元信息小节不可写）。body 必需。'),
-      text: string('req body 的小节正文（Markdown；与 file 二选一）。'),
-      file: string('req body 的正文来源文件（与 text 二选一；相对路径按项目根解析）。'),
+      text: string('req body 的小节正文 / req plan 的计划全文（Markdown；与 file 二选一）。'),
+      file: string('req body 的正文来源文件 / req plan 的 plan 来源文件（与 text 二选一；相对路径按项目根解析）。'),
+      force: boolean('req plan 覆盖已存在计划（会冲掉手写内容；缺省拒绝且零写盘）。'),
       append: boolean('req body 追加到该小节末尾（缺省替换整节）。'),
       replace: boolean('req body 显式替换整节（缺省行为；与 append 互斥）。'),
       project: string('项目根目录。'),
@@ -1256,6 +1257,75 @@ export function createTools(context) {
               return {
                 data: { ok: true, id, section, path, lines, created },
                 summary: `需求 ${id} 的「${section}」已${mode}${lines === null ? '' : `（${lines} 行）`}${path === null ? '' : ` → ${path}`}。`,
+              };
+            });
+          } finally {
+            // 临时文件绝不残留（不落工作区，避免 guard / 污染；失败也清理）
+            if (tempFile !== null) {
+              try {
+                rmSync(tempFile, { force: true });
+              } catch {
+                // 清理失败不掩盖主错误
+              }
+            }
+          }
+        }
+        case 'plan': {
+          // REQ-083：需求级计划内容写入（`.openfeel/plan/reqs/REQ-NNN.plan.md`）。
+          // `text` 与 `file` 恰一；text 不经 argv（多行 / 特殊字符），一律写 os.tmpdir() 临时文件走 `--file`。
+          const id = requireArg(args, 'id', action);
+          const text = typeof args.text === 'string' && args.text.trim() !== '' ? args.text : undefined;
+          const file = optionalArg(args, 'file');
+          if (text === undefined && file === undefined) {
+            throw new FeelError('req plan 需要 text 或 file 之一（计划正文来源）', {
+              kind: 'usage',
+              code: 'FEEL_BAD_USAGE',
+            });
+          }
+          if (text !== undefined && file !== undefined) {
+            throw new FeelError('req plan 的 text 与 file 互斥：只能给一个', {
+              kind: 'usage',
+              code: 'FEEL_BAD_USAGE',
+            });
+          }
+          /** @type {string | null} */
+          let tempFile = null;
+          if (text !== undefined) {
+            tempFile = join(
+              tmpdir(),
+              `openfeel-req-plan-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.md`,
+            );
+            try {
+              writeFileSync(tempFile, text, 'utf-8');
+            } catch (error) {
+              throw new FeelError(`req plan 临时正文文件写入失败：${error instanceof Error ? error.message : String(error)}`, {
+                kind: 'internal',
+                code: 'FEEL_INTERNAL',
+              });
+            }
+          }
+          try {
+            const argv = ['req', 'plan', id, '--json'];
+            // `--text` 在适配器侧**零命中**（grep 断言）：多行正文一律走临时文件 `--file`
+            pushOption(argv, '--file', tempFile ?? file);
+            pushFlag(argv, '--force', args.force);
+            return await envelope(action, async () => {
+              const doc = await writeJsonDoc(cli, argv, opts);
+              const created = doc?.created === true;
+              const overwritten = doc?.overwritten === true;
+              const lines = typeof doc?.lines === 'number' ? doc.lines : null;
+              const path = typeof doc?.path === 'string' ? doc.path : null;
+              return {
+                data: {
+                  ok: true,
+                  id,
+                  path,
+                  lines,
+                  created,
+                  overwritten,
+                  ...(doc?.replaced === true ? { replaced: true } : {}),
+                },
+                summary: `需求 ${id} 的计划已${overwritten ? '覆盖' : '写入'}${lines === null ? '' : `（${lines} 行）`}${path === null ? '' : ` → ${path}`}。`,
               };
             });
           } finally {

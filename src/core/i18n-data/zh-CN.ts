@@ -1255,8 +1255,10 @@ export const help: I18nDomain = {
   'req.body.json':       { key: 'help.req.body.json',       zh: '以 JSON 输出 { schemaVersion, id, section, path, lines, created }', en: '' },
   // v1.6.1 / REQ-064：req body --from + req plan（需求级计划生成）
   'req.body.from':       { key: 'help.req.body.from',       zh: '从 Markdown 文件按 ## 分节一次导入多个业务小节（与 --section/--text/--file 互斥）', en: '' },
-  'req.plan':            { key: 'help.req.plan',            zh: '生成需求级计划骨架（四节；已存在默认拒绝，--force 覆盖）', en: '' },
+  'req.plan':            { key: 'help.req.plan',            zh: '生成需求级计划骨架，或写入计划内容（已存在默认拒绝，--force 覆盖）', en: '' },
   'req.plan.argid':      { key: 'help.req.plan.argid',      zh: '需求 ID（如 REQ-001）', en: '' },
+  'req.plan.text':       { key: 'help.req.plan.text',       zh: '计划全文（Markdown；与 --file 二选一；须通过 isRequirementPlanFilled 写实判据）', en: '' },
+  'req.plan.file':       { key: 'help.req.plan.file',       zh: '从文件读取计划全文（与 --text 二选一；相对路径按项目根解析）', en: '' },
   'req.plan.force':      { key: 'help.req.plan.force',      zh: '已存在时覆盖（会冲掉手写内容；默认拒绝且零写盘）', en: '' },
   'req.plan.json':       { key: 'help.req.plan.json',       zh: '以 JSON 输出 { schemaVersion, id, path, created, overwritten, lines }（--force 覆盖已存在计划时末位追加 replaced:true，共 7 键）', en: '' },
   'req.add.problem':     { key: 'help.req.add.problem',     zh: '正文 ## 问题 小节（v1.6.0：正文写实）', en: '' },

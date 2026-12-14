@@ -6,6 +6,11 @@
 >
 > ⚠️ 本文示例命令 `openfeel <cmd>` 为**安装后的一般使用者用法**；若在**本仓库源码**中开发/执行，请改用 `node bin/openfeel.js <cmd>`（全局 `openfeel` 可能滞后于本仓——未随本仓库源码同步更新）。
 
+> ⚠️ **通道声明（人类外部终端 vs DSH agent）**
+> - **人类外部终端**：可直接执行本文的 `openfeel …` 写命令（`req add` / `req body` / `req plan` / `flow advance` / `stage verify` / `config set` …）以及 `init` / `setup` / `update` / `migrate`。
+> - **DSH / Feel Mode 下的 agent**：写状态一律用 `feel_*` 工具（`feel_req` / `feel_flow` / `feel_stage` / `feel_dev` 等）；经 shell 跑 `openfeel` 写命令会被 guard 判 `shell-openfeel-write` 拒绝（shell 通道只读）。
+> - `openfeel dev sync` 属**人类终端**入口；agent 用 `feel_dev action=sync`。
+
 ## 全局选项
 
 | 选项 | 说明 |
@@ -932,7 +937,7 @@ openfeel archive delete <version> [--dry-run] [--force] [--confirm <version>] [-
 | `req link` | 关联需求到阶段（**一个阶段可挂多个需求**） / 解绑（单个或全部） | `--stage <stageId>`、`--requirement <id>`、`--unlink` |
 | `req advance <id>` | 显式推进需求状态（**v1.6.0 起受正文门 / 计划门 / 偏差门**；**v1.6.1 起经 `review_pending`**——合法链 `in_progress → review_pending → done`，旧 `in_progress → done` 直连移除） | `--to <status>`、`--force`（写 waiver / `plan.deviations+1` + `--reason` 留痕审计；文件仍须补写）、`--json`（v1.6.1 / 出口 #48） |
 | **`req body <id>`** | **正文唯一业务小节写入口（v1.6.0 / REQ-055）**：替换 / 追加指定小节，元信息小节受保护，每次写入追加 `## 变更记录`；**v1.6.1 / REQ-064 新增 `--from <md>`**：按 `##` 一次导入多节（元信息小节跳过并在 stderr 报告） | `--section <name>`（与 `--from` 二选一）、`--from <path>`（v1.6.1：一次导入多节）、`--text <md>` \| `--file <path>`（恰一）、`--append` \| `--replace`（互斥，缺省替换；`--from` 恒整节替换、禁与二者同用）、`--json`（出口 #45；`--from` 时为 `{schemaVersion,id,sections}`） |
-| **`req plan <id>`** | **需求级计划生成（v1.6.1 / REQ-064 A64.1，出口 #50）**：四节骨架 + `## 变更记录` 写入固定路径 `.openfeel/plan/reqs/REQ-NNN.plan.md`；写实判据复用 `isRequirementPlanFilled`；已存在默认拒绝（零写盘），`--force` 才覆盖并返回 `replaced:true` | `--force`、`--json` |
+| **`req plan <id>`** | **需求级计划生成，或写入计划内容（v1.6.1 / REQ-064 A64.1；REQ-083 增 `--text`/`--file`，出口 #50）**：无内容时生成四节骨架 + `## 变更记录`；有内容时逐字写入前先经 `isRequirementPlanFilled` 校验（不实拒绝且零写盘）；固定路径 `.openfeel/plan/reqs/REQ-NNN.plan.md`；已存在默认拒绝（零写盘），`--force` 才覆盖并返回 `replaced:true` | `--text <md>` \| `--file <path>`（恰一；缺省生成骨架）、`--force`、`--json` |
 | `req review <id>` | 记录需求审查（**v1.5.8 完成必审**：done 门要求 `review.result=pass`） | `--result <pass\|fail>`、**`--by <who>`（v1.5.23 可省；v1.5.24 起缺省 = 项目用户 `.info.json user`）**、`--note <text>`、`--independent` / `--self` |
 | `req verify <id>` | 记录需求验证（**v1.5.8 完成必验**：done 门要求 `verification.result=pass`） | `--result <pass\|fail>`、`--kind <test\|manual\|build>`、`--by <who>`（同上可省）、`--note <text>`、`--evidence <path>` |
 | **`req complete <id>`** | **一次收口（v1.5.23 / REQ-043；v1.5.24 / REQ-051 支持从 draft/scheduled 起）**：必要时自动补 `scheduled → in_progress`，再 review + verify + advance(done)；**v1.6.1 起收口链经 `review_pending`**；复用既有判据单点，任一步失败**零写盘**。**v1.8.0 / REQ-077 B4：已存在的独立复核证据不会被无 flag 收口覆盖**——需求已有 `review.independent=true` 且未显式传 `--independent` / `--self` 时，review / verification 原样保留（by / note / independent / kind / evidence / command / exitCode / digest 全不动），只推进状态与门；显式 `--self` 才降级为自审（并打一行 warn），显式 `--independent` 按传入覆盖；显式 `--command` / `--kind` / `--evidence` 视为新验证材料，仍照写 verification | `--result`、`--note`、`--kind`（缺省 manual）、`--evidence`、`--by`、`--independent` / `--self`、`--command`（v1.8.0）、`--force`（v1.6.0 门留痕放行）、`--json`（v1.6.1 / 出口 #49） |
@@ -953,12 +958,12 @@ openfeel archive delete <version> [--dry-run] [--force] [--confirm <version>] [-
 - **正文门（v1.6.0 / REQ-055）**：`→scheduled` / `→in_progress` / `→done` 前，要求正文 `## 摘要` 与 `## 目标与验收` **写实**（`isRequirementBodyFilled`，单点 `src/core/plan/filled.ts`）。空壳 → exit 1 专用文案（提示用 `req body <id> --section 摘要 --text "…"` 补写），**零写盘**；`--force` 由 `req advance` / `req complete` 写 `body_waiver={at,by,reason}` + `flow.json.log` 审计 `requirement_body_forced`（`gate: advance|complete`），**再次流转不再拦**。**`req claim` 不在此门内**（认领 ≠ 开工；其 `--force` 无实际作用）。`draft` / `blocked` / `cancelled` / `rejected` 不受此门；对 `general` 与零关联阶段的需求**同样生效**；**不进** `requirementDoneBlocker`，因此阶段 done 门与版本归档判据不受影响（存量 48 份空壳可经 `--force` 留痕放行）。
 - **需求级计划门 / 偏差门（v1.6.0 / REQ-056 / REQ-058）**：无阶段兜底的需求（`general`，或 `fast`/`full` 且关联阶段数 **0**）在 `→in_progress` 前必须有**写实**的 `.openfeel/plan/reqs/REQ-NNN.plan.md`（全局固定路径，`REQ_PLAN_GATE`）；`→done` 前计划文件 sha256 须与执行前盖章一致，否则须写实 `## 偏差与回写`（`REQ_PLAN_DEVIATION`）。有阶段的 `full`/`fast` 需求由阶段 exec 门覆盖，本门**不重复判**。判定顺序：正文门 → 计划门 → done 门（review + verify）→ 偏差门；**v1.6.1 / REQ-063 起**五类拒绝经 `req claim/advance/complete --json` 输出稳定 envelope 码（`REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED`），不再只能靠 i18n 文案取证。
 - **需求审查相位（v1.6.1 / REQ-063 A63.1）**：`REQ_STATUSES` 新增 `review_pending`（`in_progress` 之后、`done` 之前）；合法链 `in_progress → review_pending → done`，回退 `review_pending → in_progress` 合法；**旧 `in_progress → done` 直连移除**（exit 1 且文案含 `review_pending`），只能 `--force` 跳链并留痕 `detail.gate_override.gate_overrides=['req_review']`；`review_pending → done` 缺通过审查 → `REQ_REVIEW_REQUIRED`、缺通过验证 → `REQ_VERIFY_REQUIRED`（均 exit 1、零写盘）。`req board` / `dashboard` 的分组键只增 `review_pending` 一档，旧 7 键零改动。
-- **`req plan <id>`（v1.6.1 / REQ-064 A64.1）**：需求级计划的唯一生成器——固定路径 `.openfeel/plan/reqs/REQ-NNN.plan.md`，四节（`## 目标` / `## 任务拆解` / `## 验收判据` / `## 偏差与回写`）+ `## 变更记录`，内容从需求正文派生；写后复用 `isRequirementPlanFilled` 自检（未过只 stderr 提示，不改退出码）。已存在默认拒绝且**字节不变**，`--force` 覆盖并在 `--json` 末位追加 `replaced:true`。与 `lint fill --fix-plan` 同源（都只生成骨架，不覆盖手写内容）。
+- **`req plan <id>`（v1.6.1 / REQ-064 A64.1）**：需求级计划的唯一生成器——固定路径 `.openfeel/plan/reqs/REQ-NNN.plan.md`，四节（`## 目标` / `## 任务拆解` / `## 验收判据` / `## 偏差与回写`）+ `## 变更记录`，内容从需求正文派生；写后复用 `isRequirementPlanFilled` 自检（未过只 stderr 提示，不改退出码）。已存在默认拒绝且**字节不变**，`--force` 覆盖并在 `--json` 末位追加 `replaced:true`。与 `lint fill --fix-plan` 同源（都只生成骨架，不覆盖手写内容）。**REQ-083：`--text <md>` / `--file <path>` 恰一可写计划内容**——文件相对项目根解析（不可读 `invalid_field`、零写盘）；内容先经 `isRequirementPlanFilled` 校验，不实 → `plan_not_filled`（JSON）/ exit 1 且**零写盘**；`--text` 与 `--file` 互斥；缺省无内容时仍只生成骨架。
 - **`req body` 写实判据**：`## 摘要` / `## 目标与验收` 各需 ≥40 个非空白字符（`MIN_FILLED_CHARS`），且 `## 目标与验收` 至少一行判据（以 `-` / `*` / `A1` / `验收` 开头）；占位行（`- [ ] 待补充` / `（待补充）` / `TODO` 等）整行剔除后计数。元信息小节（`状态` / `变更记录` 等）**不可写**（legacy `protected_section`）。
 
 - **`req link` 多值语义（v1.5.8 / REQ-028）**：`flow.json` 的 `stages[*].requirements[]` 是**权威**关联面（元素 `{id, role?, order?}`），一个阶段可挂多个需求，一个需求也可被多个阶段引用；同一需求重复链接为**幂等 no-op**。写路径**不再写**旧单值键 `stage.requirement_id`（旧数据读取仍兼容：`requirements` 缺省 / 空集时回落到 `requirement_id`；首次追加链接时把旧单值迁移进 `requirements[]` 并清空旧键，防双真源）。解绑三分支：`--requirement <id>` 关联 ｜ `--unlink --requirement <id>` **只解绑该需求** ｜ `--unlink`（无 requirement）**清空该阶段全部关联**；两者都不给 → 参数错误 exit 1。`req show` / `req list --json` 的 `linkedStages`、`flow status` 的 `requirementId`（取首个关联需求）与归档摘要的「已完成需求 / 关联需求」均经单点 `stageRequirementIds` 派生。
 - **退出码**：`0` 成功 ｜ `1` 校验 / 占用 / 存在性失败（经 `process.exitCode`；错误码分流 `not_found` / `stage_not_found` / `already_claimed` / `invalid_field` / `invalid_status` / `general_mode_conflict`，v1.6.0 另有门禁拒绝 `body_empty` / `plan_missing` / `plan_deviation`，v1.6.1 另有两码 `review_required` / `verification_required`——`--json` 下分别为 `REQ_*` envelope 码）｜ `2` 并发写冲突（共享单点）。
-- **`--json` 契约**：**9 命令（5 读 + `split` + `body` + `plan` + 三个写命令 `claim` / `advance` / `complete`）**——五读命令（`list` / `show` / `board` / `next` / `release-check`）成功 = stdout 纯 JSON 单文档（含 `schemaVersion`）；`split` 成功 `{ schemaVersion, parent, children }`；**`body`（v1.6.0，出口 #45）** 成功 `{ schemaVersion, id, section, path, lines, created }`（`--from` 时 `{schemaVersion,id,sections}`）；**`plan`（v1.6.1，出口 #50）** 成功 `{schemaVersion,id,path,created,overwritten,lines}`（`--force` 覆盖时末位 `replaced:true`）；**`claim` / `advance` / `complete`（v1.6.1，出口 #47~#49）** 成功 5 键固定序 `{schemaVersion,id,from,to,status}`，`gates` 为末位条件键（仅 `--force` 实际放行过门时出现）。失败 = 纯 JSON 单文档含 `error` 码 + exit 1；stderr 零输出。**`req list`（v1.2.2）**：`requirements[]` 元素**末位**追加 `linkedStages[]{id,phase}` / `progress{done,total}`（零关联 `[]` + `{0,0}`；既有字段顺序/值不变）；`--include-archived` 时归档需求再末位追加 `archived`。失败 envelope / legacy `errorKind` 判别见上「错误封装（v1.2.2）」。
+- **`--json` 契约**：**9 命令（5 读 + `split` + `body` + `plan` + 三个写命令 `claim` / `advance` / `complete`）**——五读命令（`list` / `show` / `board` / `next` / `release-check`）成功 = stdout 纯 JSON 单文档（含 `schemaVersion`）；`split` 成功 `{ schemaVersion, parent, children }`；**`body`（v1.6.0，出口 #45）** 成功 `{ schemaVersion, id, section, path, lines, created }`（`--from` 时 `{schemaVersion,id,sections}`）；**`plan`（v1.6.1，出口 #50）** 成功 `{schemaVersion,id,path,created,overwritten,lines}`（`--text`/`--file` 内容路径同形；`--force` 覆盖时末位 `replaced:true`；已存在 legacy `plan_exists`、写实不过 legacy `plan_not_filled`）；**`claim` / `advance` / `complete`（v1.6.1，出口 #47~#49）** 成功 5 键固定序 `{schemaVersion,id,from,to,status}`，`gates` 为末位条件键（仅 `--force` 实际放行过门时出现）。失败 = 纯 JSON 单文档含 `error` 码 + exit 1；stderr 零输出。**`req list`（v1.2.2）**：`requirements[]` 元素**末位**追加 `linkedStages[]{id,phase}` / `progress{done,total}`（零关联 `[]` + `{0,0}`；既有字段顺序/值不变）；`--include-archived` 时归档需求再末位追加 `archived`。失败 envelope / legacy `errorKind` 判别见上「错误封装（v1.2.2）」。
 - **`--workflow-mode`（v1.2.1-stage-90 起）**：值域 `full` / `fast` / `general`；**`general`（无流水线）仅需求级合法**——阶段级 / 部署级写入面拒绝（`general_mode_conflict` 亦在需求与阶段关联时触发：`general` 需求不接受阶段关联）。**done 门（v1.5.7 / REQ-023 重定义）**：**阶段 = 版本容器**（长期保持在 `exec_running`），**需求 = 工作单元**，可在阶段仍开启时完成。① **零关联阶段**的需求可直接显式完成；② **有关联阶段**时，每个关联阶段只需已进入 `exec_running` 及之后相位（`exec_running` / `review_*` / `test_*` / `archiving` / `done`）即可完成；仍有阶段处于 `plan_pending` / `plan_review` / `plan_passed` / `scheme_pending` / `scheme_review` / `scheme_passed` 时拒绝并输出专用文案（`req.err.doneGateTmpl`）。**注意**：聚合**自动收口**仍要求全部关联阶段 done（`aggregate.ts` 空集守卫不变）；显式完成不等于自动收口。
 - **完成必审验（v1.5.8 / REQ-027；v1.6.1 / REQ-063 码化）**：需求 `done` 门在上述相位判据之上**追加**两条硬门——`review.result === 'pass'` 且 `verification.result === 'pass'`（缺任一即拒绝，**无 force 逃生口**）。命令层按判据分流：未审 → `REQ_REVIEW_REQUIRED`（json）/ `req.err.reviewRequiredTmpl`（human）、未验 → `REQ_VERIFY_REQUIRED` / `req.err.verificationRequiredTmpl`、阶段相位 → 既有 `req.err.doneGateTmpl`。记录写路径：`req review <id>`（`--independent` 独立审查 / `--self` 自我审查，自我审查在归档摘要标注 `self-review`）与 `req verify <id>`（`--kind test|manual|build`，`--evidence` 可选）。两者写 `flow.json` 的 `requirements[*].review` / `.verification` 并各留一条审计（`requirement_review` / `requirement_verification`）；终态需求拒绝补记（`invalid_status`）。
 - **预检受门命令（v1.5.8 起）**：10 个写命令（`add` / `claim` / `release` / `set` / `link` / `advance` / `split` / `review` / `verify` / `rollover`）全部受 preflight 门。
@@ -1205,7 +1210,7 @@ openfeel setup --check [--json]                       # 只读诊断：一致退
 工作流瘦身后，`dev_last.md` 的简要状态由 CLI 维护；只有 Feel 写手写交接内容。
 
 ```bash
-openfeel dev sync      # 立即写入简要状态块（dev_last AUTO 块 + .sync.json）
+openfeel dev sync      # 立即写入简要状态块（dev_last AUTO 块 + .sync.json）；人类终端入口，DSH agent 用 feel_dev action=sync
 openfeel dev status    # 只读：是否到期（默认 30 分钟窗口）
 openfeel dev clean     # v1.5.23：运行态文件不入库（补 .gitignore + 移出 git 索引）
 ```
@@ -1343,7 +1348,7 @@ openfeel dashboard --json             # stdout 恰好一个 JSON 文档（不写
 | 47 | `req claim` | `req claim <id> --json` | `schemaVersion,id,from,to,status`（`gates` 末位条件键） |
 | 48 | `req advance` | `req advance <id> --to <status> --json` | `schemaVersion,id,from,to,status`（`gates` 末位条件键） |
 | 49 | `req complete` | `req complete <id> --json` | `schemaVersion,id,from,to,status`（`gates` 末位条件键） |
-| 50 | `req plan` | `req plan <id> [--force] --json` | `schemaVersion,id,path,created,overwritten,lines`（`--force` 覆盖时末位追加 `replaced`） |
+| 50 | `req plan` | `req plan <id> [--text <md> \| --file <path>] [--force] --json` | `schemaVersion,id,path,created,overwritten,lines`（`--force` 覆盖时末位追加 `replaced`） |
 | 51 | `lint adherence` | `lint adherence --json` | `schemaVersion,target,ok,main_write_ratio,subagent_per_req,sync_gap,violation_rate` |
 | 52 | `config unset` | `config unset <key> --json` | `schemaVersion,key,removed,path`（键不存在时末位追加 `reason`） |
 | 53 | `test plan` | `test plan [--since <ref>] [--files a,b] --json` | `schemaVersion,changedFiles,commands,fallbackFull,source` |
@@ -1387,6 +1392,8 @@ npm run release -- [<version>] [--dry-run | --publish] [--skip-build] [--with-ma
 > **发布流程（CI 自动发布）**：**push 到 master** 且 `package.json` 版本与 npm 已发版本不同 → CI 的 publish job（`.github/workflows/ci.yml`，`if: github.ref == 'refs/heads/master'`）自动 `npm publish` 两个包；**tag / release 不触发**，**不需要手动 `npm publish`**（也不必打 tag）。本地用 `npm run release -- --push` 推送 commit；只有 CI 失败时才用 `--publish` 兜底，并在提交信息 / 日志记录原因。
 >
 > **版本号分级**：版本号**默认按补丁 `x.y.Z` 推进**（修 CI / 改文档 / 补测试 / 修 bug → 只 `Z+1`）；**只有结构性 / 行为性变更才升 minor**；**破坏性变更才升 major**；小改动不要升二级 / 一级。
+>
+> **PowerShell 尾说明**：`dsh/ADAPTER.md` 的 release 示例里 `Select-Object -First 2` / `Out-Null` 是 PowerShell 管道尾（白名单容忍的只读消费者）；bash 等价写法为 `head -n 2` / `>/dev/null`。
 
 ## update — 更新适配文件
 

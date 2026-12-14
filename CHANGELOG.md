@@ -1,3 +1,30 @@
+## [1.6.9] - 2026-12-14
+
+> 白名单在真实用法下不再失效：agent 为了截断输出加的 `2>&1 | Select-Object` 不再把 release 白名单打回正文分类；同时发布参数的绕过面收紧 —— 逐管道段扫描 + 分组符/命令替换归一化后再判，非命令位内联解释器不再零审计。
+> 需求 REQ-081（阶段 v1.6.9-stage-142，**单需求批次**）。
+
+### Added
+- [stage-142] **release 白名单容忍纯重定向与只读管道尾（REQ-081 / 2174287a）**：新增 `pureRedirectSpan(tokens, index)` 单一判据，容忍「零落点、零执行能力」的 token —— fd 复制/关闭（`2>&1` / `1>&2` / `>&2` / `2>&-`）、空设备重定向（`2>nul` / `>$null` / `>/dev/null` / `>>/dev/null` / `> /dev/null` / `&>/dev/null`）、以及 `|` 后的只读消费者（`Select-Object` / `Select-String` / `Measure-Object` / `Out-Null` / `Out-String` / `Out-Host` / `head` / `tail` / `cat` / `grep` / `wc` / `cut` / `more` / `less` / `uniq`）。`wrapperScriptArgv` / `parseReleaseArgv` / `releaseArgvHasPublish` / `matchReleasePublishInvocation` / `matchWrapperScriptTarget` 五处复用同一判据（不各写正则）；`node 2>&1 scripts/release.mjs --dry-run` 这类重定向前置形态也能正确取到载体与参数。`--dry-run --bump patch` 与追加 `2>&1 | Select-Object -First 2` 均为 `release-bump-allowlisted`，审计 `event` / `decision` / `kind` / `reason` / `detail.reason` 五字段全等。
+- [stage-142] **guard 套件 A81.1—A81.7（9 条新用例）（REQ-081 / 2174287a + 27802759）**：覆盖同结论矩阵、发布参数在重定向/管道/npm 透传/分组符/命令替换下仍 deny、带非空目标的重定向与输入重定向与单 `&` 不享受白名单、非只读管道尾不被 allowlist 吞掉、strict 档不降档、非命令位 `node -e` 落 1 行 `guard_shell_unresolved`（warn / kind=undecidable）而单独只读内联仍零审计。`node dsh/test/guard.js` 203/203 → **212/212**（既有 203 条断言零改动）。
+
+### Changed
+- [stage-142] **发布参数逐管道段扫描（REQ-081 / 2174287a）**：`--publish` / `--tag` / `--push` / `--commit-archive` 的检测改为逐管道段扫描，管道后半段的 `--publish` 不再被 `|` 截断吞掉（`node scripts/release.mjs --dry-run 2>&1 | node scripts/release.mjs --publish` 现为 `release-publish` deny）；重定向 token 不再盾住检测（`--publish 2>&1`、`2>&1 --publish`、`node 2>&1 scripts/release.mjs --publish`、`npm 2>&1 run release -- --push` 全部 deny）。
+- [stage-142] **分组符 / 命令替换包装归一化后再判（REQ-081 / 27802759）**：判定前先去命令位前导 `(` / `{` / `!` / `$(` / `@(`（可叠多层）与 argv 尾随 `)` / `}` / `;` / 反引号，再按原规则匹配 —— `(node scripts/release.mjs --publish)`、`$(node scripts/release.mjs --publish)`、反引号包裹的 `node scripts/release.mjs --publish`、`{ node scripts/release.mjs --publish }` 全部 `shell-release-publish` deny（旧实现里它们都 allow）。归一化只作用在判定视角，不改写命令、不展开变量。
+- [stage-142] **非命令位内联解释器不再零审计（REQ-081 / 27802759）**：同一语句已解析出 `node <脚本>` 载体时，`node scripts/release.mjs --dry-run 2>&1 | node -e "1" --publish` 这类非命令位 `node -e` 不再被当「只读内联」零审计放行，改落 1 行 `guard_shell_unresolved`（warn）；单独的 `node -e "console.log(1)"` 仍是 `readonly-interpreter`、零审计。
+- [stage-142] **`dsh/ADAPTER.md` 新增 v1.6.9 节（REQ-081 / 2174287a + 27802759）**：写清正确调用形态（裸命令与 `2>&1 | 只读管道` 同 reason）与已知失效边界（非空目标重定向、输入重定向、单 `&`、非只读管道尾、`$(...)` / 反引号 / `@(...)` 包装、`bash -c` / `node -e` 间接执行）。
+- [stage-142] 两包 lockstep → **1.6.9**（root / dsh / `package-lock.json` 顶部与 `packages[""]` 共 4 个版本字段；`openfeel.requiresCli` 同步抬到 `>=1.6.9`）；新增 `docs/releases/v1.6.9.md`；`docs/VERSIONS.md` 补 1.6.9 中英条目。
+
+### Fixed
+- [stage-142] **`2>&1 | Select-Object` 不再让白名单失效（REQ-081 / 2174287a）**：此前 `2>&1` 被 `wrapperScriptArgv` 当作普通 token，`parseReleaseArgv` 因此报错 → 白名单不匹配 → 回落正文分类（脚本正文含 `git commit` 命中第 1 类被拒），而 agent 为截断输出几乎总会加管道/重定向；现在与裸命令同结论、同审计 reason。
+- [stage-142] **`|` 截断吞掉发布参数（REQ-081 / 2174287a）**：旧 `matchReleasePublishInvocation` 只看 `tokens[0]`，管道后半段的 `--publish` 静默通过；现在逐段扫描，任何段出现 `--publish` / `--tag` / `--push` / `--commit-archive` 都硬拒。
+- [stage-142] **`(...)` / `$(...)` / 反引号包裹的 `--publish` 曾整体放行（REQ-081 / 27802759）**：旧实现匹配不到带分组符/命令替换的命令位 → allow；现在归一化后按 `shell-release-publish` 硬拒。
+
+### Notes
+- 验证基线（2026-12-14 实测）：`node dsh/test/guard.js` **212/212**（exit 0）；`openfeel lint i18n` **1384 键**（exit 0）；`test/core/guard-shell-gate.test.ts` 定向 **26/26**（exit 0）；`npx vitest run --maxWorkers=4` 全量在本批未由发布 executor 重跑（lead 按需执行）。
+- 本批次是 **patch**（1.6.8 → 1.6.9）：白名单只对「零落点、零执行能力」的重定向/只读管道尾放宽，发布参数检测只收紧；无新增/删除 CLI 子命令、无 JSON 出口或错误码变化、DSH **工具数仍 15**。
+- 发布：`node scripts/release.mjs --bump patch --confirm --confirm-twice` 走 `release-bump-allowlisted` 白名单成功（宿主 guard 已升级到 1.6.8 / `CB181D4B`），5 个版本字段由脚本写入；发 npm 仍走 CI（push master 后自动 `npm publish` 两个包），不手动 publish、不打 tag。
+- 发版后部署：`npm run build` → `npm pack` → `npm i -g <tgz>` → `openfeel setup --tools dsh --dsh-profile desktop` → **重启 DSH 宿主**（guard 改动才生效）。
+
 ## [1.6.8] - 2026-12-13
 
 > 把「门禁怎么判」和「真实怎么写」对齐到同一条口径：关掉两个**反向逃生口**（`openfeel <写子命令>` 被列进只读程序静默放行、`node <脚本> --check` 跳过正文检查）、打开被两头夹死的发布路径（`--bump` 进 guard 白名单、`requiresCli` 归 bump 写与校验、真实发布参数 8 相位硬拒）、把 1.6.7 带出去的 5 条 guard 回归修回 **203/203**，并纠正一个被误用的指标 —— 降噪的合法对象是 **stderr**，审计是安全账本。
@@ -1222,4 +1249,3 @@
 
 ### Fixed
 - 一期部署验证：首个测试项目端到端跑通，产出部署对比分析报告
-

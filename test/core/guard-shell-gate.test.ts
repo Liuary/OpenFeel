@@ -644,3 +644,69 @@ describe('openfeel 只读白名单补漏（v1.6.10 / REQ-082）', () => {
     }
   });
 });
+
+/**
+ * REQ-082-F1：`npx -p/--package openfeel <program>` 的包名不是程序位。
+ *
+ * 回归：HEAD 816dd0de 把 `-p` 的值 `openfeel` 当程序位 → 只读特例把
+ * `--fix` / `--write` 兜底跳过，四条命令从 deny 变 allow。修复后按 npx 语义
+ * 消费 `-p` / `--package <pkg>`，程序位必须真的是 `openfeel`。
+ */
+describe('npx -p/--package 不把包名当 openfeel 程序位（REQ-082-F1）', () => {
+  let cwd: string;
+
+  beforeEach(() => {
+    cwd = makeWorkspace();
+  });
+
+  afterEach(() => {
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  it('-p/--package 的 openfeel 不被当程序位：四条回归命令仍 deny 为 openfeel-write 且 paths=[]', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      'npx -p openfeel health --fix',
+      'npx --package openfeel lint fill --write x',
+      'npx -p openfeel dashboard --json --write x',
+      'npx -p openfeel flow health --fix --dry-run',
+    ]) {
+      expect(typeof guard(shellExecution(cwd, command)), command).toBe('string');
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.event, command).toBe('guard_deny');
+      expect(row.decision, command).toBe('deny');
+      expect(row.kind, command).toBe('openfeel-write');
+      expect(row.reason, command).toBe('shell-openfeel-write');
+      expect(row.paths, command).toEqual([]);
+    }
+  });
+
+  it('正常只读 npx 形态仍 allow（npx openfeel flow status / npx -p openfeel flow status）', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    expect(guard(shellExecution(cwd, 'npx openfeel flow status'))).toBeUndefined();
+    expect(auditLines(cwd).at(-1)?.reason).toBe('shell-no-write');
+    expect(guard(shellExecution(cwd, 'npx -p openfeel flow status'))).toBeUndefined();
+    const row = auditLines(cwd).at(-1)!;
+    expect(row.event).toBe('guard_shell_unresolved');
+    expect(row.kind).toBe('undecidable');
+    expect(row.reason).not.toBe('shell-openfeel-write');
+    expect(guard(shellExecution(cwd, 'npx --package openfeel openfeel flow status'))).toBeUndefined();
+    expect(auditLines(cwd).at(-1)?.reason).toBe('shell-no-write');
+  });
+
+  it('只读载体夹带通用写 flag（--fix/--write）不再借 T3 跳过 formatter 兜底', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      'openfeel flow status --fix',
+      'openfeel lint fill --write x',
+      'openfeel dashboard --json --write x',
+    ]) {
+      expect(typeof guard(shellExecution(cwd, command)), command).toBe('string');
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.decision, command).toBe('deny');
+      expect(row.reason, command).not.toBe('shell-no-write');
+    }
+    expect(guard(shellExecution(cwd, 'openfeel flow health --fix --dry-run'))).toBeUndefined();
+    expect(auditLines(cwd).at(-1)?.reason).toBe('shell-no-write');
+  });
+});

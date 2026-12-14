@@ -2763,6 +2763,22 @@ function findOpenFeelWriteSnippet(statement) {
       if (/openfeel/.test(program) && isOpenFeelWriteInvocation(startArgs)) return snippet;
     }
   }
+
+  // ④ REQ-082-F1：`npx -p/--package openfeel <program> …` 的包名不是程序位；
+  // 程序位不是 openfeel 时不能拿包名当程序位判只读，但剩余命令夹带通用写 flag
+  // （`--fix` / `--write` 等）仍按 openfeel-write 硬拒（避免被只读特例吞掉兜底）。
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (commandNameOf(tokens[index]) !== 'npx') continue;
+    const args = [];
+    for (let cursor = index + 1; cursor < tokens.length && tokens[cursor] !== '|'; cursor += 1) args.push(tokens[cursor]);
+    const programIndex = npxProgramIndex(args);
+    if (programIndex === -1) continue;
+    if (/^openfeel(?:\.cmd|\.exe)?$/i.test(args[programIndex])) continue;
+    const packages = npxPackageValues(args);
+    if (!packages.some((pkg) => /^openfeel(?:\.cmd|\.exe)?$/i.test(pkg))) continue;
+    const rest = args.slice(programIndex + 1);
+    if (rest.some((token) => GENERIC_WRITE_FLAGS.has(token.toLowerCase()))) return snippet;
+  }
   return null;
 }
 
@@ -2789,6 +2805,96 @@ function inspectOpenFeelArgs(args) {
     || OPENFEEL_WRITE_CAPABLE_VERBS.has(verb)
     || OPENFEEL_READONLY_VERBS.has(verb);
   return known ? 'readonly' : 'unknown';
+}
+
+/**
+ * npx 的「程序位」下标：跳过前置 flag，并**消费** `-p` / `--package <pkg>` 的取值。
+ *
+ * `npx -p openfeel health --fix` 的 `openfeel` 是 `-p` 的包名，不是程序位；
+ * 不消费它会把 `-p` 的值误当成 openfeel 载体（REQ-082-F1 回归）。支持
+ * `--package=<pkg>` / `-p<pkg>` 粘连写法；找不到程序位返回 -1。
+ *
+ * @param {string[]} args `npx` 之后的 token（含 `|` 分隔）
+ * @returns {number}
+ */
+function npxProgramIndex(args) {
+  let index = 0;
+  while (index < args.length) {
+    const token = args[index];
+    if (token === '--') return index + 1 < args.length ? index + 1 : -1;
+    if (!token.startsWith('-')) return index;
+    if (token === '-p' || token === '--package') {
+      index += 2;
+      continue;
+    }
+    if (token.startsWith('--package=') || (token.startsWith('-p') && token.length > 2)) {
+      index += 1;
+      continue;
+    }
+    index += 1;
+  }
+  return -1;
+}
+
+/**
+ * 取出 npx 命令行里 `-p` / `--package` 声明的包名（支持 `--package=x` / `-px`）。
+ * @param {string[]} args `npx` 之后的 token
+ * @returns {string[]}
+ */
+function npxPackageValues(args) {
+  const out = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const token = args[index];
+    if (token === '-p' || token === '--package') {
+      if (typeof args[index + 1] === 'string') out.push(args[index + 1]);
+      index += 1;
+    } else if (token.startsWith('--package=')) {
+      out.push(token.slice('--package='.length));
+    } else if (token.startsWith('-p') && token.length > 2) {
+      out.push(token.slice(2));
+    }
+  }
+  return out;
+}
+
+/**
+ * 取出三种 openfeel 载体的「openfeel 之后的参数」；非载体返回 null。
+ * npx 载体按 npx 语义消费 `-p` / `--package <pkg>`，包名不是程序位（REQ-082-F1）。
+ * @param {string} name 已小写、去 `.exe` 的命令名
+ * @param {string[]} args 该命令名之后的 token（到 `|` 为止）
+ * @returns {string[] | null}
+ */
+function openFeelCarrierArgs(name, args) {
+  const lower = name.toLowerCase();
+  if (/^openfeel(?:\.cmd|\.exe)?$/.test(lower)) return args;
+  if (lower === 'npx') {
+    const programIndex = npxProgramIndex(args);
+    if (programIndex === -1) return null;
+    if (!/^openfeel(?:\.cmd|\.exe)?$/.test(args[programIndex].toLowerCase())) return null;
+    return args.slice(programIndex + 1);
+  }
+  if (lower === 'node') {
+    const script = args[0];
+    if (typeof script === 'string' && /bin[\\/]openfeel\.js$/i.test(script)) return args.slice(1);
+  }
+  return null;
+}
+
+/**
+ * 已登记且零写盘的只读「夹带写 flag」组合：`flow health --fix --dry-run`
+ * （唯一豁免，其它通用写 flag/形态仍 fail-closed —— 见 analyzeShellStatement T3）。
+ * @param {string[]} args openfeel 之后的 token
+ * @returns {boolean}
+ */
+function isOpenFeelHealthDryRunArgs(args) {
+  const value = args.filter((token) => token !== '' && token !== '|');
+  const nonFlags = value.filter((token) => !token.startsWith('-')).map((token) => token.toLowerCase());
+  if (nonFlags[0] !== 'flow' || nonFlags[1] !== 'health') return false;
+  if (!hasLongFlag(value, '--fix') || !hasLongFlag(value, '--dry-run')) return false;
+  return !value.some((token) => {
+    const lower = token.toLowerCase();
+    return lower !== '--fix' && lower !== '--dry-run' && GENERIC_WRITE_FLAGS.has(lower);
+  });
 }
 
 /**
@@ -2831,7 +2937,7 @@ function hasReadonlyOpenFeelCarrier(statement) {
     }
     if (name === 'npx') {
       const args = argsAfter(index + 1);
-      const programIndex = args.findIndex((token) => !token.startsWith('-'));
+      const programIndex = npxProgramIndex(args);
       if (programIndex !== -1
         && /^openfeel(?:\.cmd|\.exe)?$/.test(args[programIndex].toLowerCase())
         && inspectOpenFeelArgs(args.slice(programIndex + 1)) === 'readonly') return true;
@@ -2861,23 +2967,8 @@ function hasReadonlyOpenFeelCarrier(statement) {
  * @returns {boolean}
  */
 function isReadonlyOpenFeelCommand(name, args) {
-  const lower = name.toLowerCase();
-  if (/^openfeel(?:\.cmd|\.exe)?$/.test(lower)) {
-    return inspectOpenFeelArgs(args) === 'readonly';
-  }
-  if (lower === 'npx') {
-    const programIndex = args.findIndex((token) => !token.startsWith('-'));
-    if (programIndex === -1) return false;
-    if (!/^openfeel(?:\.cmd|\.exe)?$/.test(args[programIndex].toLowerCase())) return false;
-    return inspectOpenFeelArgs(args.slice(programIndex + 1)) === 'readonly';
-  }
-  if (lower === 'node') {
-    const script = args[0];
-    return typeof script === 'string'
-      && /bin[\\/]openfeel\.js$/i.test(script)
-      && inspectOpenFeelArgs(args.slice(1)) === 'readonly';
-  }
-  return false;
+  const carrierArgs = openFeelCarrierArgs(name, args);
+  return carrierArgs !== null && inspectOpenFeelArgs(carrierArgs) === 'readonly';
 }
 
 /**
@@ -3770,7 +3861,15 @@ function analyzeShellStatement(statement, shell, baseDir, vars = new Map()) {
     // 跳过通用写解析器 —— 否则 `flow health --fix --dry-run` 的 `--fix` 会被
     // `parseFormatterWrite` 抽成 `flow` / `health` 假目标。重定向目标已在上方收集，
     // 写形态已由 `matchOpenFeelWrite` 在语句级硬拒。
-    if (isReadonlyOpenFeelCommand(name, args)) continue;
+    // REQ-082-F1：只读载体夹带通用写 flag（`--fix` / `--write` 等）时**不得**跳过
+    // formatter 兜底；唯一豁免是已登记的零写盘组合 `flow health --fix --dry-run`。
+    // 另外 npx 的 `-p` / `--package` 包名不是程序位（见 `npxProgramIndex`）。
+    if (isReadonlyOpenFeelCommand(name, args)) {
+      const carrierArgs = openFeelCarrierArgs(name, args);
+      const hasGenericWriteFlag = carrierArgs !== null
+        && carrierArgs.some((token) => GENERIC_WRITE_FLAGS.has(token.toLowerCase()));
+      if (!hasGenericWriteFlag || isOpenFeelHealthDryRunArgs(carrierArgs)) continue;
+    }
 
     const formatter = parseFormatterWrite(name, args);
     if (formatter !== null) {

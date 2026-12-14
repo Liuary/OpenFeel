@@ -3821,6 +3821,62 @@ check('A82.4：只读特例不放宽相邻写形态（health --fix --json、dash
   }
 });
 
+// ── REQ-082-F1：npx -p/--package 的值不是程序位（堵只读特例绕面）──
+
+check('A82.5：npx -p/--package 的包名 openfeel 不是程序位（health --fix / lint fill --write / dashboard --json --write / flow health --fix --dry-run）→ openfeel-write，paths=[]', () => {
+  const cwd = project('a82f1-npx-write', planFlow);
+  for (const command of [
+    'npx -p openfeel health --fix',
+    'npx --package openfeel lint fill --write x',
+    'npx -p openfeel dashboard --json --write x',
+    'npx -p openfeel flow health --fix --dry-run',
+  ]) {
+    assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_deny', command);
+    assert.equal(row.decision, 'deny', command);
+    assert.equal(row.kind, 'openfeel-write', command);
+    assert.equal(row.reason, 'shell-openfeel-write', command);
+    assert.deepEqual(row.paths, [], command);
+  }
+});
+
+check('A82.6：npx 正常只读仍 allow（npx openfeel flow status / npx -p openfeel flow status）', () => {
+  const cwd = project('a82f1-npx-readonly', planFlow);
+  assert.equal(projectOnly(shellExec('bash', cwd, 'npx openfeel flow status')), undefined);
+  const first = readAudit(cwd).at(-1);
+  assert.equal(first.kind, 'none');
+  assert.equal(first.reason, 'shell-no-write');
+  // `npx -p openfeel flow status`：包名不是程序位（程序位是 flow）→ 不再被当成只读
+  // openfeel 载体静默；默认档仍允许（第 4 类 warn 审计），不得是 shell-openfeel-write。
+  assert.equal(projectOnly(shellExec('bash', cwd, 'npx -p openfeel flow status')), undefined);
+  const second = readAudit(cwd).at(-1);
+  assert.equal(second.event, 'guard_shell_unresolved');
+  assert.equal(second.kind, 'undecidable');
+  assert.notEqual(second.reason, 'shell-openfeel-write');
+  // 包名 + 真程序位 openfeel（消费 -p 之后）仍按只读载体处理。
+  assert.equal(projectOnly(shellExec('bash', cwd, 'npx --package openfeel openfeel flow status')), undefined);
+  assert.equal(readAudit(cwd).at(-1).reason, 'shell-no-write');
+});
+
+check('A82.7：只读载体夹带通用写 flag 仍走 formatter 兜底（flow status --fix / lint fill --write / dashboard --json --write）→ deny，不静默 allow', () => {
+  const cwd = project('a82f1-generic-flags', planFlow);
+  for (const command of [
+    'openfeel flow status --fix',
+    'openfeel lint fill --write x',
+    'openfeel dashboard --json --write x',
+  ]) {
+    assert.equal(typeof projectOnly(shellExec('bash', cwd, command)), 'string', command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_deny', command);
+    assert.equal(row.decision, 'deny', command);
+    assert.notEqual(row.reason, 'shell-no-write', command);
+  }
+  // 唯一豁免：登记的零写盘组合仍只读。
+  assert.equal(projectOnly(shellExec('bash', cwd, 'openfeel flow health --fix --dry-run')), undefined);
+  assert.equal(readAudit(cwd).at(-1).reason, 'shell-no-write');
+});
+
 check('A67.6（fix 3）：`.cmd` 正文按 cmd 语义分类（copy/move 只算目标；del/ren 全算；`>` 重定向算写）', () => {
   const cwd = project('a67-cmd-semantics', planFlow);
   const fixtureCommand = (file) => `cmd /c "${wrapperFixture(file)}"`;

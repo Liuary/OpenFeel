@@ -381,7 +381,7 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
 cd dsh
 node test/contract.js      # 55 — DSH schema 契约（真实 assertSupportedJsonSchema；2026-11-27 实测）
 node test/verify.js        # 138 — 行为（真实 CLI + 真实 .openfeel 副本；2026-12-15 实测）
-node test/guard.js         # 216 — 写入门禁（fake ToolExecution + 临时工作区；2026-12-15 实测）
+node test/guard.js         # 219 — 写入门禁（fake ToolExecution + 临时工作区；2026-12-15 实测）
 node test/preflight.js     # 10 — 写前自愈（账本窗口与写入前刷新；2026-11-27 实测）
 node test/integration.js   # 真实注册表：真 cordis + 真 ToolRuntime 挂载（取不到 tools 服务时跳过，exit 0）
 ```

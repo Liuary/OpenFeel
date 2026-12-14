@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-14T14:50:38.085Z",
-    "revision": 2827,
+    "updated": "2026-12-14T14:50:42.946Z",
+    "revision": 2828,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -60,48 +60,20 @@
       "v1.6.5",
       "v1.6.6",
       "v1.6.7",
-      "v1.6.8"
+      "v1.6.8",
+      "v1.6.9"
     ],
     "last_req_seq": 81
   },
   "pipeline": {
-    "phase": "done",
+    "phase": "active",
     "current": {
-      "stage": "v1.6.9-stage-142",
+      "stage": "",
       "op": ""
     },
     "retry": 0
   },
-  "stages": {
-    "v1.6.9-stage-142": {
-      "name": "v1.6.9-stage-142",
-      "phase": "done",
-      "status": "done",
-      "deps": [],
-      "ops": {},
-      "workflow_mode": "full",
-      "requirements": [
-        {
-          "id": "REQ-081",
-          "order": 0
-        }
-      ],
-      "stats": {
-        "start_time": "2026-12-13T15:18:05.452Z",
-        "end_time": "2026-12-14T14:50:38.061Z",
-        "duration_ms": 84752609
-      },
-      "verification": {
-        "result": "pass",
-        "kind": "test",
-        "by": "Liuary",
-        "at": "2026-12-14T14:50:33.836Z",
-        "note": "v1.6.9 收口：release 白名单在真实用法下不再失效（容忍零落点重定向与只读管道），发布参数逐段扫描 + 分组符归一化后任意包装都 hard deny。首次走通官方 release.mjs 发版并已部署到全局与 4 个 profile，待重启宿主加载新 guard。",
-        "evidence": "node dsh/test/guard.js → 0（212/212）；npx vitest run --maxWorkers=4 → 0（115 files / 2852 tests，复核在 27802759 上跑）；npx vitest run test/core/guard-shell-gate.test.ts → 0（26 passed）；node bin/openfeel.js lint i18n → 0（1384 键）；官方 release.mjs --bump patch --confirm --confirm-twice → 0（1.6.8→1.6.9，写 5 字段含 requiresCli>=1.6.9）；四处版本 1.6.9、guard 哈希一致 E9101F6A；提交 2174287a / 27802759 / 7ab695a8；独立复核两轮 PASS",
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
-    }
-  },
+  "stages": {},
   "reviews": [],
   "log": [
     {
@@ -1953,15 +1925,6 @@
       }
     },
     {
-      "time": "2026-12-13T15:14:28.803Z",
-      "agent": "cli",
-      "action": "register_stage",
-      "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "deps": []
-      }
-    },
-    {
       "time": "2026-12-13T15:14:36.015Z",
       "agent": "cli",
       "action": "requirement_add",
@@ -1987,53 +1950,6 @@
       "detail": {
         "id": "REQ-081",
         "owner": "Liuary"
-      }
-    },
-    {
-      "time": "2026-12-13T15:18:05.444Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "from": "plan_pending",
-        "to": "plan_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
-    },
-    {
-      "time": "2026-12-13T15:18:05.464Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "from": "plan_passed",
-        "to": "scheme_pending",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-13T15:18:05.484Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "from": "scheme_pending",
-        "to": "scheme_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-13T15:18:05.507Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "from": "scheme_passed",
-        "to": "exec_running",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
       }
     },
     {
@@ -2110,66 +2026,6 @@
       }
     },
     {
-      "time": "2026-12-14T14:50:25.280Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "from": "exec_running",
-        "to": "review_pending",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-14T14:50:25.300Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "from": "review_pending",
-        "to": "review_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-14T14:50:28.930Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "from": "review_passed",
-        "to": "test_pending",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-14T14:50:28.953Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "from": "test_pending",
-        "to": "test_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-14T14:50:28.973Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "from": "test_passed",
-        "to": "archiving",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
       "time": "2026-12-14T14:50:33.836Z",
       "agent": "cli",
       "action": "stage_verification",
@@ -2181,15 +2037,15 @@
       }
     },
     {
-      "time": "2026-12-14T14:50:38.055Z",
+      "time": "2026-12-14T14:50:42.946Z",
       "agent": "cli",
-      "action": "advance_stage_phase",
+      "action": "archive_flow_version",
       "detail": {
-        "stageName": "v1.6.9-stage-142",
-        "from": "archiving",
-        "to": "done",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
+        "version": "v1.6.9",
+        "stages": 1,
+        "reviews": 0,
+        "log": 11,
+        "requirements": 1
       }
     }
   ],
@@ -2412,36 +2268,6 @@
       "body_path": ".openfeel/requirements/REQ-017.md",
       "owner": "Liuary",
       "claimed_at": "2026-10-31T10:24:48.059Z"
-    },
-    {
-      "id": "REQ-081",
-      "title": "release 白名单对输出重定向/管道稳健（避免 2&gt;&amp;1 使白名单失效）",
-      "status": "done",
-      "created_at": "2026-12-13T15:14:36.015Z",
-      "updated_at": "2026-12-13T15:53:11.516Z",
-      "target_version": "v1.6.9",
-      "priority": "P1",
-      "workflow_mode": "full",
-      "body_path": ".openfeel/requirements/REQ-081.md",
-      "owner": "Liuary",
-      "claimed_at": "2026-12-13T15:18:01.764Z",
-      "review": {
-        "result": "pass",
-        "by": "reviewer-release-pipe",
-        "at": "2026-12-13T15:53:05.918Z",
-        "note": "独立复核两轮 PASS（2174287a + 27802759）：pureRedirectSpan 判据正确（fd 复制/关闭、单人空设备；非空目标/`<`/单& 一律不放行）；容忍后无误伤（裸命令与带 `2>&1 | Select-Object` 同 reason）；发布参数在 9 种重定向组合与 8 种包装形态（`(...)`/`$(...)`/反引号/`((...))`/`!`/`npm run`）下全部 deny；非只读尾段（rm/tee/ForEach-Object）不被 allowlist 吞；`> out.txt`/`2>>err.log` 不放行。复核首轮判 FAIL 抓出 `(node … --publish)`/`$(node … --publish)`/反引号三种包装可 allow，F1 修复后用归一化（去前导 `(`/`{`/`!`/`$(`/`@(`、去尾随 `)`/`}`/`;`/反引号）+ 非命令位 `node -e` 落审计关闭，反向验证三形态真红。212/212 guard、2852 全量绿。",
-        "independent": true,
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      },
-      "verification": {
-        "result": "pass",
-        "kind": "test",
-        "by": "reviewer-release-pipe",
-        "at": "2026-12-13T15:53:08.107Z",
-        "note": "REQ-081 交付：release 白名单容忍零落点重定向 token 与只读管道尾段（`2>&1 | Select-Object` 不再让白名单失效）、发布参数逐段扫描 + 分组符归一化（`(...)`/`$(...)`/反引号不再绕过）、非命令位 `node -e` 落审计。提交 2174287a / 27802759。",
-        "evidence": "node dsh/test/guard.js → 0（212/212）；npx vitest run --maxWorkers=4 → 0（115 files / 2852 tests）；npx vitest run test/core/guard-shell-gate.test.ts → 0（26 passed）；node bin/openfeel.js lint i18n → 0（1384 键）；实测：`--dry-run --bump patch 2>&1 | Select-Object -First 2` → allow + release-bump-allowlisted（此前被拒）；`--publish` 的 9 种重定向/8 种包装组合全部 deny `shell-release-publish`；`| rm -rf x` / `| tee f.txt` / `| ForEach-Object` → deny；`> out.txt` / `2>>err.log` / `< input.txt` → deny；`(echo hi)` / `$(echo hi)` 仍按原语义非 release-publish",
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
     }
   ]
 }

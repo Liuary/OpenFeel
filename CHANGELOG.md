@@ -1,34 +1,3 @@
-## [1.6.6] - 2026-12-11
-
-> 把「流程税」从名义变成机制：`fast` 转移表第一次真正生效（需求级 `workflow_mode` 压过 `status.md`）、收口证据从自由字符串变成可重放的 `{command,exitCode,digest}`、守卫 `undecidable` 默认静默（只对写特征审计），并补上影响面回归选择与独立复核证据保留。
-> 需求 REQ-075、REQ-076、REQ-077（**本批次一次性发布**，阶段 v1.6.6-stage-139）。
-
-### Added
-- [stage-139] **可重放的验证证据 `--command`（REQ-076 / c2a48732）**：`req verify` / `req complete --command <cmd>` 真跑命令、按退出码判定 `result`（非 0 → `VERIFY_COMMAND_FAILED` 拒绝记录且**零写盘**），`verification` 记录 `{command, exitCode, digest}` 三字段；`digest` = 命令输出**末 8KB 的 sha256**，只做同一证据的快速比对、**不是**全量防篡改指纹（`docs/json-contract.md` 已写明口径）。错误码表 20 → **22 行**（新增 `VERIFY_COMMAND_FAILED` / `REQ_ALREADY_DONE`）。
-- [stage-139] **`req complete --json` 条件键 `changed`（REQ-076 / c2a48732）**：已 `done` 需求重放——载荷全字段相同 → 末位第 6 键 `changed:false` + exit 0；任一字段不同 → `REQ_ALREADY_DONE` + exit 1 + 零写盘。既有 5 键键集/键序不变。
-- [stage-139] **`flow advance --dry-run`（REQ-076 / c2a48732）**：预演计划门 / done 门（人类输出两行），零写盘；`--json` 出口键集与键序不变。
-- [stage-139] **`openfeel test plan [--json]`（REQ-077 / 5718212d）**：出口 **#53**，5 键固定序 `schemaVersion,changedFiles,commands,fallbackFull,source`；按 `.openfeel/impact.yaml` 的影响面映射给出应跑测试集（仓库自带一份 dogfood 映射，**不是**框架内置默认值）；无命中 / 缺映射 / YAML 非法 → `fallbackFull:true` + `commands:['npm test']`，空 diff → `commands:[]`；恒 exit 0、**不做 diff 哈希缓存**。JSON 契约计数 52/53 → **53/54**。
-- [stage-139] **DSH 行为度量开关（REQ-077 / 0fd4dbae）**：`OPENFEEL_TOOL_METRICS=1` 时每次 `feel_*` 调用向 `.openfeel/log/tool-calls.jsonl` 追加一行 `{ts,argv,code,durationMs}`；**默认关闭**（零写盘），写失败静默、绝不阻断工具调用。
-- [stage-139] **派发闭环「首行判定」契约（REQ-077 / 0fd4dbae）**：`feel_dispatch action=finish` 的 `closing.summary` 首行必须以 `done:` / `failed:` / `blocked:`（或中文「完成 / 失败 / 阻塞」）开头，不满足 → 新码 `summary_contract` 拒绝写入（零写盘）并给出可直接粘贴的修复提示；父级只读首行即知成败，不必整读自由文本。
-
-### Changed
-- [stage-139] **模式裁决反转（REQ-075 / 1d01f8b3）**：`resolveStageWorkflowMode` 层序改为 `req.workflow_mode > status.md > config.yaml > profile.yaml > builtin`，`config effective` 的 `workflow_mode.source` 可为 `requirement`；无关联需求或关联需求无 mode 时 `status.md` 照旧生效（存量阶段行为逐字不变）。**这是行为变化**：此前 `status.md` 恒压需求级，标了 `fast` 的需求所在阶段永远走 full 表——CulaGo 实测 39 个 fast 需求 / 29 个 full 阶段，fast 转移表从未生效。
-- [stage-139] **`req add` 模式播种（REQ-075 / 1d01f8b3）**：未显式给 `--workflow-mode` 时把**解析值**当场落盘（引擎单点 `seedNewRequirementWorkflowMode`，命令层不持层序）；目标阶段未注册 / 解析异常 → 不写字段，绝不让 `req add` 失败。
-- [stage-139] **`req complete` 幂等（REQ-076 / c2a48732）**：同载荷重放返回 `changed:false` / exit 0（不再「重复收口即失败」），异载荷 `REQ_ALREADY_DONE` / exit 1 且零写盘；重放判定先于 preflight（重放是零写盘，不该被写前闸拦下）。
-- [stage-139] **`STAGE_PLAN_GATE` 收窄（REQ-076 / c2a48732）**：扫描域从「全部 scheduled / in_progress 需求」收到**本阶段 `stageRequirementIds` 关联的在办需求**，多需求并行时不再为一个阶段进执行而向所有在办需求索要计划；已 link 其它阶段的需求仍存在「无本阶段计划进入执行」的残留面，docstring 如实标注、**不声称零绕过**。
-- [stage-139] **guard 第 4 类降噪（REQ-077 / 0fd4dbae）**：`undecidable` 默认**静默**——只有命中写特征的命令才落审计 + stderr，纯读（`Get-Content` / `Select-String` / `git status`）只记一次 `allow` 进既有 `guard-state` 汇总，**不落 audit、不写 stderr**；`deny` 与 `write`/`edit` 的审计一条不少。写特征按命令词 / PowerShell cmdlet / 系统目录 / `git` 写子命令判定，句柄复制（`2>&1`）与引号内文本不算写。
-- [stage-139] **guard 解释器写特征（REQ-077 / e27387f8）**：`python` / `node` / `bash` / `pwsh` / `npx` 等解释器执行脚本或内联代码（`-e` / `-c` / `-m` / `--eval` / `-Command`）视为写特征，避免「脚本内容不可见 → 静默 allow → 0 行审计」的盲区；`node --check` 只解析不执行、`node bin/openfeel.js` 纯读诊断与 `npx openfeel` 的写动词（已由上游 `matchOpenFeelWrite` 拦截）均**不算**写特征。`pwsh -File` / `cmd /c` / `bash <脚本>` 读脚本内容递归分类的既有能力不变。
-- [stage-139] 两包 lockstep → **1.6.6**（root / dsh / `package-lock.json` 顶层与 `packages[""]` 共 4 个版本字段；`openfeel.requiresCli` 同步抬到 `>=1.6.6`，`test/core/release-metadata.test.ts` 的 lockstep 断言要求）；新建 `docs/releases/v1.6.6.md`；`docs/VERSIONS.md` 补 1.6.6 中英条目。
-
-### Fixed
-- [stage-139] **`stage status --json` 字段映射（REQ-075 / 1d01f8b3）**：`fields.workflowMode` 改取「工作流模式」（阶段写路径与级联解析的权威键），缺失才回退旧键「工作模式」；修掉原文写 `工作流模式: fast` 却输出 `manual` 的错键值。
-- [stage-139] **DSH 收口补齐（REQ-076 / c952728b）**：`req complete --json` 分支补回 `syncDevAfterWrite`（DSH 收口不再漏同步开发账本，失败只 warn、不改退出码）；`feel_req complete` 的 data 恢复 `output` 并保留 `changed`（与其余 action 同形）；`verify-run` / `docs/json-contract.md` 写明 `digest` 口径。
-- [stage-139] **收口不得覆盖独立复核证据（REQ-077 / 8dd74adb）**：已有 `review.independent === true` 且未显式 `--independent` / `--self` → `review` **原样保留**（result / by / note / independent / at / session 全不动），只推进状态与门；显式 `--self` 允许降级并 warn 留痕；显式给 `--command` / `--kind` / `--evidence`（提供了新验证材料）时 `verification` 照写、不被静默丢弃。幂等重放按「**最终写入的载荷**」比较——被保留的块跳过比较，避免把「保留」误判成「载荷不同」的假拒绝。
-
-### Notes
-- 验证基线（2026-12-11 实测）：114 个测试文件 / 2806 个用例、`openfeel lint i18n` 1366 键。
-- 发布走 CI（push master 后自动 `npm publish` 两个包），**不手动 publish、不打 tag**；`v1.7.0` 在 `flow-archive` 有归档但 CHANGELOG 无对应条目，属历史误归档，本次不追溯。
-
 ## [1.6.5] - 2026-11-27
 
 > 把「克制」做成机制：版本只在发布窗口动、一次发布一个批次、发布前看得见本批次清单；同时补齐配置删除入口、让发布预演不再被门禁拦死。

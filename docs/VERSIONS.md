@@ -19,13 +19,13 @@
 
 - **版本是发布信号，不是开发里程碑**：开发期**不改版本号**；版本只在发布窗口由 `npm run release -- --bump patch|minor|major` 推进（`minor` / `major` 必须给 `--reason`）。
 - **一次发布 = 一个批次**：同批需求拆阶段、**不拆版本**；同一批多个需求放进同一阶段的 `requirements[]`。
-- **同批不连发 patch**：距上次发布不足 24 小时再发 patch 会明确 warn，真实 bump 额外要求 `--confirm-twice`（本版只 warn，硬门登记后续需求）。
+- **同批不连发 patch（v1.6.6 起硬拒）**：距上次发布不足 24 小时再发 patch → `scripts/release.mjs` 直接 exit 1 零写盘（`--confirm-twice` 保留兼容但已废弃、不再能绕过）；agent 只能 `--dry-run` 预演，真实 bump 只能由人在外部终端执行（guard 对 `--bump … --confirm` 硬拒）。
 - **新想法进 backlog**：执行中冒出的发散需求记 `draft` + 下一版本 `target_version`，不塞进当前批次。
 - **发布前打印本批次清单**：`--bump` 输出只含「`target_version` = 目标版本 或 关联 `<目标版本>-stage-*` 阶段」的 done REQ（旧 done 被过滤）、阶段与改动文件数；清单为空说明本批次没有可发布的 REQ。
 
 ## 发布指标定义（v1.6.5 / A74.5）
 
-> **只定义口径，不实现采集**。dashboard / metrics 采集与展示、批次锁 `BATCH_LOCKED`、`<24h` 硬门均登记为后续需求，本版不实现。本节与 `openfeel flow metrics`（进程健康：resumed 比例 / `plan_pending → plan_review` 停留 / 最近 preflight 年龄）**严格区分**——后者不读发布数据。
+> **只定义口径，不实现采集**。dashboard / metrics 采集与展示、批次锁 `BATCH_LOCKED` 仍登记为后续需求；`<24h` 硬门已在 v1.6.6 / REQ-084 实现（patch 连发 exit 1 零写盘）。本节与 `openfeel flow metrics`（进程健康：resumed 比例 / `plan_pending → plan_review` 停留 / 最近 preflight 年龄）**严格区分**——后者不读发布数据。
 
 | 指标 | 公式 / 口径 | 数据源 | 空样本 |
 |---|---|---|---|
@@ -40,6 +40,8 @@
 ## English highlights
 
 OpenFeel is a CLI for AI-agent development process governance. Recent releases:
+
+- **v1.6.6** — One release gathers four batches (the former local-only 1.6.7–1.6.9 were never pushed or published and are folded into this single 1.6.6). Process tax turns into mechanism: workflow mode resolves **requirement > `status.md` > config**, so `fast` requirements finally use the fast transition table; closing evidence becomes replayable (`req verify` / `req complete --command` records `{command, exitCode, digest}`), `req complete` is idempotent (`changed:false`), `STAGE_PLAN_GATE` narrows to the stage's linked requirements, and `flow advance --dry-run` previews the gates; the write guard's class-4 audit is unconditional while noise reduction targets stderr only, and interpreter scripts count as write hints. `openfeel archive delete <version>` adds a real delete entry for mis-archived versions (four hard refusals, `--confirm <version>` echo, `--dry-run`, exit #54, error table to 26 rows, DSH `feel_archive action=delete`, still 15 tools) and cleaned up the historical ghost `v1.7.0`. Guard write paths are unified: `openfeel` write subcommands are denied (`kind=openfeel-write`), `node <script> --check` no longer skips body inspection, real publish flags (`--publish` / `--tag` / `--push` / `--commit-archive`) are denied in every phase, `--bump` writes five version fields including `requiresCli`, quoted `$()` / backticks / PowerShell `@()` are fail-closed, and the guard suite is back to 203/203 then 212/212. The release allowlist now tolerates pure redirects (`2>&1`, `2>nul`, `>/dev/null`) and read-only pipe tails, publish-flag detection scans every pipe segment, and grouping / command-substitution wrappers are normalized before matching. Read-only allowlist gaps (REQ-082: `flow archive list/show`, `lint fill`, `dashboard --json`, `flow health --fix --dry-run`; `npx -p/--package`) are fixed without relaxing write forms; `req plan --text/--file` + `feel_req action=plan` close the agent plan gap (REQ-083). The version line is converged to a single 1.6.6 and the release gate is hardened (REQ-084): agents may only run `--dry-run` — `--bump … --confirm` and `npm run release -- --bump … --confirm` are denied as `release-bump` — real bumps are human-terminal only, and re-releasing a patch within 24h is a hard exit 1 with zero writes (`--confirm-twice` is deprecated and no longer bypasses). Two packages are 1.6.6 lockstep, `openfeel.requiresCli >=1.6.6`.
 
 - **v1.6.5** — Restraint becomes mechanism, plus a real delete entry for config: `openfeel config unset <key>` removes either a `defaults.X` key or a whole top-level section (e.g. the retired `models:`) from `.openfeel/config.yaml`, keeping comments and key order, with `--json` `{schemaVersion,key,removed,path}` (exit 1 + `reason` when absent; `--global` unsupported) and DSH `feel_verify action=config_unset` (still 15 tools, 52 success exits / 53 registered `--json` options). `npm run release -- --bump patch|minor|major` is now the only place a version moves: the target is derived from the last release baseline, it prints the batch list (done requirements filtered by target version / this version's stages — stale entries excluded) before writing the four version fields, is a no-op when already at the target, needs `--confirm` (bump only) and an extra `--confirm-twice` when re-releasing a patch < 24h after the previous release (warn only, not a hard gate). The feel-mode prompt gains a version-discipline checkpoint (patch/minor/major, one batch per release, ideas to backlog) inside the 1200-char / 25-line budget, reviewer templates gain five over-design criteria plus mandatory blocking REVs for out-of-plan changes, and `docs/VERSIONS.md` documents the release-cadence rules and five release metrics (definitions only). The write guard allowlists the repo's own `node scripts/release.mjs` dry-run only (realpath-bound to a project root containing `.openfeel/`, so a same-named script in TEMP is still denied), and the global-config migrate/update tests are isolated from the real home directory. Two packages are 1.6.5 lockstep, `openfeel.requiresCli >=1.6.5`.
 
@@ -86,6 +88,19 @@ OpenFeel is a CLI for AI-agent development process governance. Recent releases:
 - **v1.2.1** — Requirement intake/splitting (`req`), three workflow modes (`full` / `fast` / `general`), review tiers.
 - **v1.2.0** — Version-shard archiving (`flow archive`) and requirement flow (`req`).
 - Upgrade: `npm i -g openfeel@latest` → `openfeel setup` → restart the harness.
+
+## v1.6.6 — 一次发布收齐四个批次：流程税机制化 + `archive delete` + guard 写路径统一 + release 白名单稳健
+
+- **模式裁决反转（REQ-075）**：工作流模式的层序改为 **`req.workflow_mode` > `status.md` > `config.yaml` > `profile.yaml` > `builtin`**，无关联需求或需求无 mode 时 `status.md` 照旧生效。`req add` 未显式给 `--workflow-mode` 时播种解析值；`stage status --json` 的 `workflowMode` 改取「工作流模式」。**这是行为变化**：既有项目里标了 `fast` 的需求升级后会真的走 fast 转移表。
+- **收口证据可重放 + 幂等（REQ-076）**：`req verify` / `req complete --command <cmd>` 真跑命令并记录 `{command, exitCode, digest}`（`digest` = 输出末 8KB 的 sha256，只做快速比对、**不是**全量防篡改指纹，非 0 退出拒绝记录且零写盘）；`req complete` 同载荷重放 `changed:false` / exit 0、异载荷 `REQ_ALREADY_DONE` / exit 1 零写盘；`STAGE_PLAN_GATE` 只扫本阶段关联的在办需求；`flow advance --dry-run` 预演计划门 / done 门、零写盘。错误码表 20 → 22 行。
+- **守卫与适配器（REQ-077）**：第 4 类 `undecidable` 的审计与判定无条件（`guard_shell_unresolved` 一律落盘），降噪只作用于 stderr；解释器脚本 / 内联代码纳入写特征（`node --check` 与 `node bin/openfeel.js` 纯读诊断除外）；`openfeel test plan [--json]` 出口 **#53** 按 `.openfeel/impact.yaml` 选测试集（无命中 `fallbackFull:true`，不做 diff 哈希缓存）；`feel_dispatch action=finish` 的 `closing.summary` 首行须以 `done:` / `failed:` / `blocked:` 开头；`OPENFEEL_TOOL_METRICS=1` 开启行为计数（默认关）；收口不覆盖已有独立复核证据。
+- **归档版本的正规删除入口（REQ-078）**：`openfeel archive delete <version>` 删分片并收敛 `meta.archived_versions`（同一归档锁、原子写 + `.bak`，先索引后分片，删分片失败 exit 3 后重跑幂等）；四类硬拒绝 `ARCHIVE_NOT_FOUND`（不存在或不可解析）/ `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW`（固定顺序、exit 1 零写盘）+ 软门 `requirements_present`（`--force` 放行）；`--confirm <version>` 必须原样复述版本号、`--dry-run` 免确认且跑全部判定；`--json` 出口 **#54**；错误码表 22 → 26 行；DSH `feel_archive action=delete`（**工具数仍 15**，需重启宿主）。同批用该命令清掉历史误归档的 `v1.7.0` 分片并收敛 54 项索引。
+- **guard 写路径统一 + 回归修复（REQ-079 / REQ-080）**：`openfeel` 写子命令按子命令判定（默认档 deny，`kind=openfeel-write` / `reason=shell-openfeel-write`；裸 / `npx` / `node bin/openfeel.js` 三载体同判定，未登记动词仍 fail-open，新增写型子命令须同步改三张表）；`node <脚本> --check` 与不带 `--check` 同结论；`--publish` / `--tag` / `--push` / `--commit-archive` 全相位硬拒（`npm run release -- --publish` 同拒）；`--bump` 自己写 **5** 个版本字段（含 `dsh/package.json` 的 `requiresCli`），`checkVersionConsistency` 对缺失 / 旧值点名报错；`node dsh/test/guard.js` 从 198/203 恢复 **203/203**（修 B3 回归，5 条断言一字未改），引号内 `$()` / 反引号与 PowerShell `@()` 子表达式 fail-closed；新增 `test/core/dsh-guard-suite.test.ts` 守护 guard 套件。
+- **release 白名单稳健 + 发布参数收口（REQ-081）**：`2>&1` / `1>&2` / `2>nul` / `>$null` / `>/dev/null` 等纯重定向与 `| Select-Object` / `| head` / `| cat` / `| grep` 等只读管道尾不再让 `parseReleaseArgv` 报错，与裸命令同结论（`release-bump-allowlisted`，审计五字段全等）；`--publish` 等检测逐管道段扫描；分组符 / 命令替换 / 反引号包装归一化后再判；非命令位 `node -e` 不再零审计放行；guard 套件 **212/212**。带非空目标的重定向、输入重定向、单 `&`、非只读管道尾照旧不享受白名单。
+- **只读白名单补漏（REQ-082）**：`openfeel flow archive list/show`、`lint fill`（无 `--fix-plan` 时只读）、`dashboard --json`、`flow health --fix --dry-run` 判只读；写形态（`archive <stage>` / `archive delete` / `config set` / `lint fill --fix-plan` / `health --fix` 非 dry-run）照旧判写；`npx -p/--package` 包名不再当程序位 / 载体。
+- **`req plan` 通道 + 文档口径（REQ-083）**：`openfeel req plan --text/--file` 与 `feel_req action=plan`（支持 text 或 file，写不实/失败 exit 非 0 零写盘，**工具数仍 15**）；文档声明「人类终端 CLI 写命令 vs DSH agent 只用 `feel_*` 工具」通道，修掉 ADAPTER 的旧版本号 / guard 计数、`dev sync` 口径矛盾与 release 示例只写 PowerShell 尾的问题。
+- **版本线收敛 + 发布闸硬化（REQ-084）**：原 1.6.6–1.6.9 四个未 push / 未发布中间版本收敛为唯一一次 1.6.6（四个 `flow-archive` 版本分片保留）；agent 只能 `node scripts/release.mjs --dry-run` 预演，`--bump … --confirm` 与 `npm run release -- --bump … --confirm` 均被 guard 以 `release-bump` / `shell-release-bump` 硬拒（「版本 bump 只能由人在外部终端执行；agent 只能 `--dry-run` 预演」），真实 bump 由人在外部终端执行；距上次发布 `< 24h` 再发 patch 硬拒 **exit 1 零写盘**（`--confirm-twice` 保留兼容但已废弃、不再能绕过）。
+- 版本 1.6.6（root / dsh lockstep、`package-lock.json` 同步、`requiresCli >=1.6.6`）。升级：`npm i -g openfeel@latest` → `openfeel setup` → 重启 harness。
 
 ## v1.6.5 — 克制机制：版本只在发布窗口动 + `config unset` 配置删除入口
 
@@ -441,5 +456,4 @@ OpenFeel is a CLI for AI-agent development process governance. Recent releases:
 ---
 
 > 更早版本（v1.0.x / v1.1.0 / v1.1.1 等）见 [CHANGELOG.md](../CHANGELOG.md) 与 [docs/index.md](index.md)。
-
 

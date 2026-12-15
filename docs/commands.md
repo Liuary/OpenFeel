@@ -1,6 +1,6 @@
 # OpenFeel CLI 命令参考
 
-> 生成时间：2026-06-26（持续更新）| 适用版本：**v1.6.7 快照** | 更新日期：2026-12-12
+> 生成时间：2026-06-26（持续更新）| 适用版本：**v1.6.6 快照** | 更新日期：2026-12-15
 >
 > 📌 本文件为**版本快照**，命令与参数细节**以 `openfeel <cmd> --help` 实时输出为准**（防文档-实现发散；与 `openfeel-cli-usage` skill 同口径）。
 >
@@ -1293,7 +1293,7 @@ openfeel dashboard --json             # stdout 恰好一个 JSON 文档（不写
 - **退出码**：`0` 成功（含空数据、含 `health.ok=false`、含 `--open` 拉起失败）；`1` 参数拒绝（`INVALID_ARGUMENT`）/ 未初始化（`NO_INIT`）；`3` 建目录或写盘失败（`INTERNAL_ERROR`）。**无 2**（零 `flow.json` 写、不加锁）。
 - 完整 JSON 契约见 [json-contract.md](json-contract.md) §5 #43。
 
-## JSON 出口一览（v1.6.5 快照：#52 `config unset`；此前 v1.6.1 #47~#49 `req claim/advance/complete`、#50 `req plan`、#51 `lint adherence`）
+## JSON 出口一览（v1.6.6 快照：#54 `archive delete`；本版新增 #53 `test plan` / #54 `archive delete`，此前 v1.6.5 #52 `config unset`、v1.6.1 #47~#49 `req claim/advance/complete`、#50 `req plan`、#51 `lint adherence`）
 
 > 计数口径：**54 个成功出口 / 55 个注册 `--json` 选项**（54 + `flow advance --json` 错误模式开关 1 个；v1.5.6 新增 #41 `lint req`；v1.5.8 / REQ-030 新增 #42 `req release-check`；v1.5.10 新增 #43 `dashboard`；v1.6.0 补登 #44 `dev clean`、新增 #45 `req body` / #46 `lint fill`；v1.6.1 新增 #47 `req claim` / #48 `req advance` / #49 `req complete` / #50 `req plan` / #51 `lint adherence`；v1.6.5 / REQ-073 新增 #52 `config unset`；v1.6.6 / REQ-077 新增 #53 `test plan`；v1.6.7 / REQ-078 新增 #54 `archive delete`）。`--version --json` **单列，不计入**（既非 Commander 选项、也非出口）；**`npm run release --json` 也不计入**（`scripts/release.mjs` 的脚本自有输出，不是 CLI 子命令）。权威表见 [json-contract.md](json-contract.md) §5；`flow advance --json` 为错误模式开关（成功仍人类文本）。
 

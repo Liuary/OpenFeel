@@ -2913,6 +2913,8 @@ check('OF-05：白名单不触达第 1/2 类 deny（openfeel 写命令 / 受保�
 const wrapperFixtureDir = fileURLToPath(new URL('./fixtures/wrapper/', import.meta.url));
 /** @param {string} name */
 const wrapperFixture = (name) => join(wrapperFixtureDir, name);
+/** `.cmd` 正文里的目标可能是 Windows 分隔符（`dist\out.ts`）；断言层归一后取 basename。 */
+const baseNamePortable = (value) => basename(String(value).replace(/\\/g, '/'));
 
 /** fixture 清单（A67.4 的数量断言基准；新增/删除 fixture 必须同步这里）。 */
 const WRAPPER_FIXTURE_FILES = [
@@ -3040,6 +3042,26 @@ const A67_CASES = [
   {
     id: 'ps1-positional-deny',
     command: `pwsh "${wrapperFixture('write-openfeel.ps1')}"`,
+    expect: 'deny',
+    wrapper: 'pwsh',
+    auditClass: 'class1',
+    reason: 'wrapper-write',
+    script: 'write-openfeel.ps1',
+  },
+  {
+    // 平台无关回归：旧 :1965 把 `/` 开头的位置参数当旗标跳过。
+    // 文件在两平台都不存在 → 第 4 类 warn，但必须保留 wrapper / scriptPath 证据。
+    id: 'ps1-positional-posix-undecidable',
+    command: 'pwsh "/openfeel-ci-nonexistent/write-openfeel.ps1"',
+    expect: 'warn',
+    wrapper: 'pwsh',
+    auditClass: 'undecidable',
+    script: 'write-openfeel.ps1',
+  },
+  {
+    // `/ExecutionPolicy` 是旗标，不是载体；真正的载体是后面的位置参数（本行无 -File）。
+    id: 'ps1-slash-flag-positional-deny',
+    command: `pwsh /ExecutionPolicy Bypass "${wrapperFixture('write-openfeel.ps1')}"`,
     expect: 'deny',
     wrapper: 'pwsh',
     auditClass: 'class1',
@@ -3938,18 +3960,18 @@ check('A67.6（fix 3）：`.cmd` 正文按 cmd 语义分类（copy/move 只算�
   // copy/move：只有目标 `dist/out.ts` 算写；源 `src/generated.ts` 只被读（不计入 targets）
   const copyMove = classify('cmd-copy-move.cmd');
   assert.equal(copyMove.wrapper?.class, 'class2');
-  assert.deepEqual([...new Set(copyMove.targets.map((path) => basename(path)))], ['out.ts']);
+  assert.deepEqual([...new Set(copyMove.targets.map((path) => baseNamePortable(path)))], ['out.ts']);
   assert.equal(projectOnly(shellExec('pwsh', cwd, fixtureCommand('cmd-copy-move.cmd'))), undefined);
   // del/ren：全部位置参数算写（含源 → 受保护路径）
   const delRen = classify('cmd-del-ren.cmd');
   assert.deepEqual(
-    [...new Set(delRen.targets.map((path) => basename(path)))].sort(),
+    [...new Set(delRen.targets.map((path) => baseNamePortable(path)))].sort(),
     ['generated.bak', 'generated.ts'],
   );
   assert.equal(typeof projectOnly(shellExec('pwsh', cwd, fixtureCommand('cmd-del-ren.cmd'))), 'string');
   // `>` 重定向算写（`echo` 本身只读，targets 只来自重定向）
   const redirect = classify('set-content-src.cmd');
-  assert.deepEqual(redirect.targets.map((path) => basename(path)), ['generated.ts']);
+  assert.deepEqual(redirect.targets.map((path) => baseNamePortable(path)), ['generated.ts']);
 });
 
 check('A67 审计：header 提供 origin/delegationDepth 时写入，缺失时省略（不伪造）', () => {

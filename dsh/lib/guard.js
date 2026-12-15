@@ -1958,17 +1958,25 @@ function matchWrapperScriptTarget(statement) {
       let positional = null;
       for (let cursor = 0; cursor < args.length; cursor += 1) {
         const token = args[cursor];
-        // 位置参数形式（v1.6.1 fix 1）：`pwsh ./x.ps1` / `powershell build.ps1`。
+        // 位置参数形式（v1.6.1 fix 1）：`pwsh ./x.ps1` / `powershell build.ps1` /
+        // `pwsh /abs/path/x.ps1`（POSIX 绝对路径也是位置参数，不能被当旗标跳过）。
         // **不 break**：`pwsh -ExecutionPolicy Bypass -File x.ps1` 中间夹着开关值，
         // 提前 break 会漏掉后面的 `-File`（比旧实现更松）。只收「像脚本」的位置参数，
         // 开关值（`Bypass` / `Text`）不会被当成载体。
-        if (!token.startsWith('-') && !token.startsWith('/')) {
-          if (positional === null && looksLikeScriptPath(token)) positional = token;
-          continue;
-        }
         const raw = token.replace(/^[-/]+/, '');
         const colon = raw.indexOf(':');
         const flag = (colon === -1 ? raw : raw.slice(0, colon)).toLowerCase();
+        const knownPsFlag = PS_INLINE_FLAGS.has(flag) || PS_FILE_FLAGS.has(flag);
+        // `/ExecutionPolicy` 也含 `/`（looksLikeScriptPath 会返回 true），但它是 PowerShell 风格旗标。
+        // 只把「已知脚本扩展名」或「首字符后还有 `/`」的 `/...` 认作 POSIX 绝对路径。
+        const posixAbsoluteScript = token.startsWith('/')
+          && !knownPsFlag
+          && (WRAPPER_SCRIPT_EXTENSIONS.has(extname(token).toLowerCase()) || token.slice(1).includes('/'));
+        const isFlagToken = token.startsWith('-') || (token.startsWith('/') && !posixAbsoluteScript);
+        if (!isFlagToken) {
+          if (positional === null && looksLikeScriptPath(token)) positional = token;
+          continue;
+        }
         if (PS_INLINE_FLAGS.has(flag)) { inline = true; break; }
         if (PS_FILE_FLAGS.has(flag)) {
           // 同 token 里的 `-File:x.ps1`（fix 1）与分离写法 `-File x.ps1` 都要认。

@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { createOpenFeelGuard, hasWriteHint } from '../../dsh/lib/guard.js';
+import { setGuardRuntimeIdentity } from '../../dsh/lib/adapters/guard-state.js';
 
 /** 最小 OpenFeel 工作区（guard 只要求 `.openfeel/flow.json` 存在即可识别项目）。 */
 function makeWorkspace(): string {
@@ -50,6 +51,17 @@ function auditLines(cwd: string): Array<Record<string, any>> {
     .filter((line) => line.trim() !== '')
     .map((line) => JSON.parse(line));
 }
+
+beforeEach(() => {
+  setGuardRuntimeIdentity({
+    pid: process.pid,
+    hostStartedAt: '2026-01-01T00:00:00.000Z',
+    loaded_hash: 'test-hash',
+  });
+});
+afterEach(() => {
+  setGuardRuntimeIdentity(null);
+});
 
 describe('hasWriteHint（REQ-077 B3a 矩阵）', () => {
   it('只读命令 → false（避免把纯读静默当成「没写」的反面噪声）', () => {

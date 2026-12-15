@@ -3,7 +3,7 @@
 - **权威范围**：`--json` 成功输出（54 个成功出口）与 `--json` 失败输出（错误 envelope / legacy 双形态）。
 - **实现锚点**：`src/commands/shared/json-output.ts`（契约助手）、`src/commands/shared/errors.ts` 与 `src/cli/index.ts`（错误层，stage-95 op-002）。
 - **维护纪律**：本文件为单一权威；源码实测变更须同批更新本文件与可执行冻结测试 `test/cli/json-contract.test.ts`。§6 登记的是有意增量清单，未登记即视为破坏。
-- **v1.6.7 / REQ-078 追加**：新增出口 **#54 `archive delete`**（版本分片删除；4 键固定序 `schemaVersion,version,removed,path`，拒绝时末位条件键 `reason` ∈ `ARCHIVE_NOT_FOUND` / `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW` / `requirements_present` 并 exit 1；`--dry-run` 免 `--confirm`、只读；`--confirm <version>` 取**版本回显字符串**）；§3 错误码表 +4 行（计 **26 行**）。计数升为 **54 成功出口 / 55 注册 `--json` 选项**；工具数仍 15（`feel_archive` 只扩 action）。既有 53 个出口字段键集/键序/类型**零改动**。详见 §5 #54 与 §17.7。
+- **v1.6.6 / REQ-078 追加**：新增出口 **#54 `archive delete`**（版本分片删除；4 键固定序 `schemaVersion,version,removed,path`，拒绝时末位条件键 `reason` ∈ `ARCHIVE_NOT_FOUND` / `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW` / `requirements_present` 并 exit 1；`--dry-run` 免 `--confirm`、只读；`--confirm <version>` 取**版本回显字符串**）；§3 错误码表 +4 行（计 **26 行**）。计数升为 **54 成功出口 / 55 注册 `--json` 选项**；工具数仍 15（`feel_archive` 只扩 action）。既有 53 个出口字段键集/键序/类型**零改动**。详见 §5 #54 与 §17.7。
 - **v1.6.6 / REQ-077 追加**：新增出口 **#53 `test plan`**（影响面回归选择；5 键固定序 `schemaVersion,changedFiles,commands,fallbackFull,source`；只读、**恒 exit 0**；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']`；空 diff → `commands:[]`；**不做 diff 哈希缓存**）。计数升为 **53 成功出口 / 54 注册 `--json` 选项**；工具数仍 15（`feel_*` 不新增工具）。既有 52 个出口字段键集/键序/类型**零改动**。详见 §5 #53 与 §17.6。
 - **v1.6.6 / REQ-076 追加**：#49 `req complete` 追加**条件键 `changed`**（末位第 6 键，仅「已 `done` + 载荷全字段相同」的幂等重放出现且恒 `false`；同载荷 exit 0、不同载荷 → `REQ_ALREADY_DONE` + exit 1 + **零写盘**）；§3 错误码表 +2 行（`VERIFY_COMMAND_FAILED` / `REQ_ALREADY_DONE`，计 **22 行**）；`req verify` / `req complete` 新增 **`--command <cmd>`**（真跑，按退出码判定；记录 `verification.command/exitCode/digest` 三字段，非 0 → 拒绝记录且零写盘）。其中 **`digest` = 输出末 8KB 的 sha256，仅用于同一证据的快速比对，不是全量防篡改指纹**（前段输出不参与摘要，命令与退出码为独立字段）。既有 52 个出口的键集/键序/类型**零改动**（只增条件键与错误码，无删除/重排）。
 - **v1.6.1 / REQ-063 追加**：新增出口 **#47 `req claim`** / **#48 `req advance`** / **#49 `req complete`**（需求写命令 `--json` 首次落地，A63.3）；计数升为 **49 成功出口 / 50 注册 `--json` 选项**；错误码表扩到 **20 行**（新增 `REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED`，消除「gate 码只能靠 human 文案取证」的妥协；**无 `REQ_REVIEW_GATE`**）。`req` 三命令失败形态见 §4.4。`req board` / `dashboard` 的 `groups` 键序随 `REQ_STATUSES` 新增 `review_pending` 一档（旧 7 键**一个不删**，插在 `in_progress` 与 `done` 之间）。
@@ -67,10 +67,10 @@
 | `REQ_VERIFY_REQUIRED` | refusal | 1（v1.6.1 / REQ-063 A63.2：`review_pending → done` 缺通过的验证记录） |
 | `VERIFY_COMMAND_FAILED` | refusal | 1（v1.6.6 / REQ-076 B2：`req verify/complete --command` 真跑后非 0 退出 → 拒绝记录 pass 且**零写盘**；`detail` 带 `command`/`exitCode`/`digest`） |
 | `REQ_ALREADY_DONE` | refusal | 1（v1.6.6 / REQ-076 B2：已 `done` 需求的收口重放载荷与已记录不一致 → 拒绝且**零写盘**；同载荷重放走 `changed:false` + exit 0） |
-| `ARCHIVE_NOT_FOUND` | refusal | 1（v1.6.7 / REQ-078：`archive delete` 目标分片不存在**或不可解析**（损坏与缺失同码）；零写盘） |
-| `ARCHIVE_STAGE_ACTIVE` | refusal | 1（v1.6.7 / REQ-078：该版本在活跃 `flow.json` 里仍有阶段，不是已归档版本；零写盘） |
-| `ARCHIVE_STAGE_UNFINISHED` | refusal | 1（v1.6.7 / REQ-078：分片内仍有 `phase !== 'done'` 阶段；零写盘） |
-| `ARCHIVE_BLOCKING_REVIEW` | refusal | 1（v1.6.7 / REQ-078：分片内仍有 blocking open REV（`blocking !== false && status === 'open'`）；零写盘） |
+| `ARCHIVE_NOT_FOUND` | refusal | 1（v1.6.6 / REQ-078：`archive delete` 目标分片不存在**或不可解析**（损坏与缺失同码）；零写盘） |
+| `ARCHIVE_STAGE_ACTIVE` | refusal | 1（v1.6.6 / REQ-078：该版本在活跃 `flow.json` 里仍有阶段，不是已归档版本；零写盘） |
+| `ARCHIVE_STAGE_UNFINISHED` | refusal | 1（v1.6.6 / REQ-078：分片内仍有 `phase !== 'done'` 阶段；零写盘） |
+| `ARCHIVE_BLOCKING_REVIEW` | refusal | 1（v1.6.6 / REQ-078：分片内仍有 blocking open REV（`blocking !== false && status === 'open'`）；零写盘） |
 
 - `code` 为语言无关常量（zh/en 一致）；`message` 可本地化。
 - 映射表与 `src/core/errors.ts` 同源；可执行断言由 `test/cli/error-envelope.test.ts`（op-002）承担。
@@ -144,7 +144,7 @@ typeof doc.error === 'string'  → legacy
 
 ## §5 54 出口冻结表
 
-> 计数口径：**54 个成功 JSON 出口**（#1~#54；v1.6.7 / REQ-078 新增 #54 `archive delete`，v1.6.6 / REQ-077 新增 #53 `test plan`，v1.6.5 / REQ-073 新增 #52 `config unset`，v1.6.1 / REQ-063 新增 #47~#49、REQ-064 新增 #50、REQ-066 新增 #51）。`flow advance --json` 为错误封装开关，不计入（见 §7）。v1.6.0 / stage-132 新增 #46 `lint fill`、#45 `req body`，并补登既有 #44 `dev clean`（v1.5.23 / REQ-041 实现但此前漏登记）；v1.5.10 / stage-125 新增 #43 `dashboard`（v1.5.8 / REQ-030 新增 #42 `req release-check`）。
+> 计数口径：**54 个成功 JSON 出口**（#1~#54；v1.6.6 / REQ-078 新增 #54 `archive delete`，v1.6.6 / REQ-077 新增 #53 `test plan`，v1.6.5 / REQ-073 新增 #52 `config unset`，v1.6.1 / REQ-063 新增 #47~#49、REQ-064 新增 #50、REQ-066 新增 #51）。`flow advance --json` 为错误封装开关，不计入（见 §7）。v1.6.0 / stage-132 新增 #46 `lint fill`、#45 `req body`，并补登既有 #44 `dev clean`（v1.5.23 / REQ-041 实现但此前漏登记）；v1.5.10 / stage-125 新增 #43 `dashboard`（v1.5.8 / REQ-030 新增 #42 `req release-check`）。
 
 | # | 出口 | 顶层键序 | 元素/嵌套键（实测） | 条件键/形态 |
 |:-:|------|----------|--------------------|------------|
@@ -201,7 +201,7 @@ typeof doc.error === 'string'  → legacy
 | 51 | `lint adherence` | `schemaVersion,target,ok,main_write_ratio,subagent_per_req,sync_gap,violation_rate` | `target:"adherence"`；四个指标各为 `{value,definition}`（`value` 为 number 或 `null`，`definition` 非空且复述分子/分母 + 样本窗口） | 恒在（v1.6.1 / REQ-066 A66.3；7 键固定序）。**只读观测：恒 exit 0**；分母为 0 / 数据缺失 → `value:null`（绝不 NaN）；是 `feel_verify action=adherence` 的唯一数据源（不新增 DSH 工具） |
 | 52 | `config unset` | 成功：`schemaVersion,key,removed,path`；键不存在：同形末位追加 `reason` | `key` 回显用户输入原键；`removed` boolean；`path` = `.openfeel/config.yaml` 绝对路径；`reason` ∈ `not_found` / `config-missing` | 恒在（v1.6.5 / REQ-073 A73.1/A73.2；4 键固定序）。键不存在 → `removed:false` + `reason` + exit 1（不 `process.exit`，防管道截断）；非法键路径 / `--global` → envelope `INVALID_ARGUMENT`（refusal/1，零写盘）；删除后 `ConfigSchema` 复验失败 → `INTERNAL_ERROR`/3（零写盘）；文件不存在 → `removed:false, reason:'config-missing'` + exit 1 |
 | 53 | `test plan` | `schemaVersion,changedFiles,commands,fallbackFull,source` | `changedFiles:string[]`（POSIX 相对路径，`--files` 或 `git diff --name-only` 的结果）；`commands:string[]`（完整可执行命令，按映射声明序去重）；`fallbackFull:boolean`；`source` ∈ `impact.yaml` / `fallback` | 恒在（v1.6.6 / REQ-077 B3b；5 键固定序）。**只读、恒 exit 0**；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']` + `source:'fallback'`；**空 diff → `commands:[]` + `fallbackFull:false`**（无事可跑 ≠ 全量）；不做 diff 哈希缓存 |
-| 54 | `archive delete` | 成功/预演：`schemaVersion,version,removed,path`；拒绝：同形末位追加 `reason` | `version` 为**归一出**的版本号（`vX.Y[.Z]`）；`removed` boolean（预演恒 `false`）；`path` = `.openfeel/flow-archive/<version>.json` 绝对路径；`reason` ∈ `ARCHIVE_NOT_FOUND` / `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW` / `requirements_present` | 恒在（v1.6.7 / REQ-078；4 键固定序）。拒绝 → `removed:false` + `reason` + exit 1（置 `process.exitCode` 后 return，不 `process.exit`）；`--dry-run` 成功 → `removed:false` 且**无** `reason`、exit 0；`--confirm <version>` 取版本回显字符串（缺/不符 → envelope `INVALID_ARGUMENT`）；四类硬拒绝一律零写盘；`requirements_present` 可由 `--force` 放行 |
+| 54 | `archive delete` | 成功/预演：`schemaVersion,version,removed,path`；拒绝：同形末位追加 `reason` | `version` 为**归一出**的版本号（`vX.Y[.Z]`）；`removed` boolean（预演恒 `false`）；`path` = `.openfeel/flow-archive/<version>.json` 绝对路径；`reason` ∈ `ARCHIVE_NOT_FOUND` / `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW` / `requirements_present` | 恒在（v1.6.6 / REQ-078；4 键固定序）。拒绝 → `removed:false` + `reason` + exit 1（置 `process.exitCode` 后 return，不 `process.exit`）；`--dry-run` 成功 → `removed:false` 且**无** `reason`、exit 0；`--confirm <version>` 取版本回显字符串（缺/不符 → envelope `INVALID_ARGUMENT`）；四类硬拒绝一律零写盘；`requirements_present` 可由 `--force` 放行 |
 
 **登记类别**：恒在键 / 条件出现键 / 文档形态变体三类，测试断言须与类别一致。
 
@@ -238,7 +238,7 @@ typeof doc.error === 'string'  → legacy
 
 25. **v1.6.6 / REQ-077：新增出口 #53 `test plan`**——影响面回归选择的只读出口，5 键固定序 `schemaVersion,changedFiles,commands,fallbackFull,source`；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']`；空 diff → `commands:[]`；**恒 exit 0**、**不做 diff 哈希缓存**；DSH 侧不新增工具（仍 15）。既有 52 个出口字段键集/键序/类型**零改动**。详见 §5 #53 与 §17.6。
 
-26. **v1.6.7 / REQ-078：新增出口 #54 `archive delete`**——误归档版本的正规删除入口（与 `flow archive <version>` 创建对称：同路径单点 `getArchiveFilePath`、同归档锁 `flow-archive`、同 `save()` 原子写 + `.bak`），4 键固定序 `schemaVersion,version,removed,path`；拒绝时末位条件键 `reason`（五值域）并 exit 1（置 `process.exitCode` 后 return）；`--dry-run` 免 `--confirm`、零写盘且输出 `removed:false` 无 `reason`；`--confirm <version>` 取**版本回显字符串**；**写序固定「先 `save()`（索引移除 + `archive_delete` 审计）后删分片」**；四类硬拒绝（`ARCHIVE_NOT_FOUND` / `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW`）一律零写盘，第 26~29 行错误码由本需求增补；DSH 侧只扩 `feel_archive` 的 action（`delete`）与参数（`confirm`），**不新增工具**（仍 15）；既有 53 个出口字段键集/键序/类型**零改动**。详见 §5 #54 与 §17.7。
+26. **v1.6.6 / REQ-078：新增出口 #54 `archive delete`**——误归档版本的正规删除入口（与 `flow archive <version>` 创建对称：同路径单点 `getArchiveFilePath`、同归档锁 `flow-archive`、同 `save()` 原子写 + `.bak`），4 键固定序 `schemaVersion,version,removed,path`；拒绝时末位条件键 `reason`（五值域）并 exit 1（置 `process.exitCode` 后 return）；`--dry-run` 免 `--confirm`、零写盘且输出 `removed:false` 无 `reason`；`--confirm <version>` 取**版本回显字符串**；**写序固定「先 `save()`（索引移除 + `archive_delete` 审计）后删分片」**；四类硬拒绝（`ARCHIVE_NOT_FOUND` / `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW`）一律零写盘，第 26~29 行错误码由本需求增补；DSH 侧只扩 `feel_archive` 的 action（`delete`）与参数（`confirm`），**不新增工具**（仍 15）；既有 53 个出口字段键集/键序/类型**零改动**。详见 §5 #54 与 §17.7。
 
 ## §7 计数口径
 
@@ -255,7 +255,7 @@ typeof doc.error === 'string'  → legacy
   - v1.6.1 新增 5 个：#47 `req claim` / #48 `req advance` / #49 `req complete`（req 分项 7 → 10）、#50 `req plan`（req 分项 10 → 11）、#51 `lint adherence`（lint 分项 4 → 5）。
   - v1.6.5 新增 1 个：#52 `config unset`（config 分项 2 → 3）。
   - v1.6.6 / REQ-077 新增 1 个：#53 `test plan`（test 分项 0 → 1）。
-  - v1.6.7 / REQ-078 新增 1 个：#54 `archive delete`（archive 分项 1 → 2）。
+  - v1.6.6 / REQ-078 新增 1 个：#54 `archive delete`（archive 分项 1 → 2）。
 - `flow advance --json` 为**错误封装开关**：成功输出保持人类文本，不计入成功出口。
 - 注册的 `--json` 选项数为 **55**（54 成功出口 + 1 错误模式开关 `flow advance --json`）；「注册选项数」与「成功出口数」不得混用。`lint i18n` / `lint kb` / `lint req` / `lint fill` / `lint adherence` 为五个独立 Commander 子命令，各计 1。
 - 三处对齐：源码 `option('--json'` 去重计数 55 / 本文件 54+55 / `test/cli/json-contract.test.ts` 用例 #1~#41、#45~#52、#54（**#42 在 `req.test.ts`、#43 在 `dashboard.test.ts`、#44 在 `dev.test.ts`、#53 在 `test/core/test-impact.test.ts`、#54 的 CLI 主承载在 `test/commands/archive.test.ts`**）；`test/commands/knowledge.test.ts` 计数用例 = 55/54。
@@ -580,7 +580,7 @@ typeof doc.error === 'string'  → legacy
 - **人类输出**：首行「改动文件 N 个（来源：…）」或兜底/空 diff 说明，随后命令**一行一条、可直接复制执行**（无行首修饰符）。
 - **回滚**：删除 `.openfeel/impact.yaml` → 立即 `fallbackFull:true` + `commands:['npm test']`，exit 0。
 
-### §17.7 #54 `archive delete`（v1.6.7 / REQ-078）
+### §17.7 #54 `archive delete`（v1.6.6 / REQ-078）
 
 - **命令面**：`openfeel archive delete <version> [--dry-run] [--force] [--confirm <version>] [--json]`（`src/commands/archive.ts` 的子命令；数据面与 `flow archive` 共用同一套 `src/core/flow-archive/**` 原语）。
 - **顶层键序**：成功/预演恒 4 键 `schemaVersion,version,removed,path`；**拒绝时末位追加条件键 `reason`**（5 键）。`path` 恒为 `.openfeel/flow-archive/<version>.json` 的绝对路径（即使分片不存在）。

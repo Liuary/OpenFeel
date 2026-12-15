@@ -109,12 +109,12 @@
 | `REQ_VERIFY_REQUIRED` | refusal | 1（v1.6.1 / REQ-063 A63.2：`review_pending → done` 缺通过的验证记录） |
 | `VERIFY_COMMAND_FAILED` | refusal | 1（v1.6.6 / REQ-076 B2：`req verify/complete --command` 真跑后非 0 退出；拒绝记录 pass 且**零写盘**） |
 | `REQ_ALREADY_DONE` | refusal | 1（v1.6.6 / REQ-076 B2：已 `done` 需求重放载荷不一致；**零写盘**） |
-| `ARCHIVE_NOT_FOUND` | refusal | 1（v1.6.7 / REQ-078：`archive delete` 目标分片不存在**或不可解析**；零写盘） |
-| `ARCHIVE_STAGE_ACTIVE` | refusal | 1（v1.6.7 / REQ-078：该版本在活跃 `flow.json` 里仍有阶段；零写盘） |
-| `ARCHIVE_STAGE_UNFINISHED` | refusal | 1（v1.6.7 / REQ-078：分片内仍有非 done 阶段；零写盘） |
-| `ARCHIVE_BLOCKING_REVIEW` | refusal | 1（v1.6.7 / REQ-078：分片内仍有 blocking open REV；零写盘） |
+| `ARCHIVE_NOT_FOUND` | refusal | 1（v1.6.6 / REQ-078：`archive delete` 目标分片不存在**或不可解析**；零写盘） |
+| `ARCHIVE_STAGE_ACTIVE` | refusal | 1（v1.6.6 / REQ-078：该版本在活跃 `flow.json` 里仍有阶段；零写盘） |
+| `ARCHIVE_STAGE_UNFINISHED` | refusal | 1（v1.6.6 / REQ-078：分片内仍有非 done 阶段；零写盘） |
+| `ARCHIVE_BLOCKING_REVIEW` | refusal | 1（v1.6.6 / REQ-078：分片内仍有 blocking open REV；零写盘） |
 
-> v1.6.1 / REQ-063 起，`REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED` **已进本表**：`req claim` / `advance` / `complete` 的 `--json` 失败走 envelope（`error.code` 为稳定码），不再只能靠 i18n 文案取证；**无 `REQ_REVIEW_GATE`**（REV-P02）。v1.6.6 / REQ-076 补两码（`VERIFY_COMMAND_FAILED` / `REQ_ALREADY_DONE`），v1.6.7 / REQ-078 补 `archive delete` 四码（全表 **26 行**，与 `src/core/errors.ts` 的 `CLI_ERROR_TABLE` 逐一对应）。
+> v1.6.1 / REQ-063 起，`REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED` **已进本表**：`req claim` / `advance` / `complete` 的 `--json` 失败走 envelope（`error.code` 为稳定码），不再只能靠 i18n 文案取证；**无 `REQ_REVIEW_GATE`**（REV-P02）。v1.6.6 / REQ-076 补两码（`VERIFY_COMMAND_FAILED` / `REQ_ALREADY_DONE`），v1.6.6 / REQ-078 补 `archive delete` 四码（全表 **26 行**，与 `src/core/errors.ts` 的 `CLI_ERROR_TABLE` 逐一对应）。
 
 ### 迁移边界
 
@@ -899,7 +899,7 @@ openfeel archive <stage> [--json] [--force] [--skill <slug>]
 
 ### archive delete &lt;version&gt;
 
-删除误归档的版本分片并清理索引（**v1.6.7 / REQ-078**；出口 #54）。与 `flow archive <version>` 创建对称：同路径单点、同归档锁 `flow-archive`、同 `save()` 原子写 + `.bak`。
+删除误归档的版本分片并清理索引（**v1.6.6 / REQ-078**；出口 #54）。与 `flow archive <version>` 创建对称：同路径单点、同归档锁 `flow-archive`、同 `save()` 原子写 + `.bak`。
 
 ```bash
 openfeel archive delete <version> [--dry-run] [--force] [--confirm <version>] [--json]
@@ -1295,7 +1295,7 @@ openfeel dashboard --json             # stdout 恰好一个 JSON 文档（不写
 
 ## JSON 出口一览（v1.6.6 快照：#54 `archive delete`；本版新增 #53 `test plan` / #54 `archive delete`，此前 v1.6.5 #52 `config unset`、v1.6.1 #47~#49 `req claim/advance/complete`、#50 `req plan`、#51 `lint adherence`）
 
-> 计数口径：**54 个成功出口 / 55 个注册 `--json` 选项**（54 + `flow advance --json` 错误模式开关 1 个；v1.5.6 新增 #41 `lint req`；v1.5.8 / REQ-030 新增 #42 `req release-check`；v1.5.10 新增 #43 `dashboard`；v1.6.0 补登 #44 `dev clean`、新增 #45 `req body` / #46 `lint fill`；v1.6.1 新增 #47 `req claim` / #48 `req advance` / #49 `req complete` / #50 `req plan` / #51 `lint adherence`；v1.6.5 / REQ-073 新增 #52 `config unset`；v1.6.6 / REQ-077 新增 #53 `test plan`；v1.6.7 / REQ-078 新增 #54 `archive delete`）。`--version --json` **单列，不计入**（既非 Commander 选项、也非出口）；**`npm run release --json` 也不计入**（`scripts/release.mjs` 的脚本自有输出，不是 CLI 子命令）。权威表见 [json-contract.md](json-contract.md) §5；`flow advance --json` 为错误模式开关（成功仍人类文本）。
+> 计数口径：**54 个成功出口 / 55 个注册 `--json` 选项**（54 + `flow advance --json` 错误模式开关 1 个；v1.5.6 新增 #41 `lint req`；v1.5.8 / REQ-030 新增 #42 `req release-check`；v1.5.10 新增 #43 `dashboard`；v1.6.0 补登 #44 `dev clean`、新增 #45 `req body` / #46 `lint fill`；v1.6.1 新增 #47 `req claim` / #48 `req advance` / #49 `req complete` / #50 `req plan` / #51 `lint adherence`；v1.6.5 / REQ-073 新增 #52 `config unset`；v1.6.6 / REQ-077 新增 #53 `test plan`；v1.6.6 / REQ-078 新增 #54 `archive delete`）。`--version --json` **单列，不计入**（既非 Commander 选项、也非出口）；**`npm run release --json` 也不计入**（`scripts/release.mjs` 的脚本自有输出，不是 CLI 子命令）。权威表见 [json-contract.md](json-contract.md) §5；`flow advance --json` 为错误模式开关（成功仍人类文本）。
 
 | # | 出口 | 命令面 | 顶层键序 |
 |:-:|------|--------|----------|

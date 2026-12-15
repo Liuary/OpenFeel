@@ -710,3 +710,90 @@ describe('npx -p/--package 不把包名当 openfeel 程序位（REQ-082-F1）', 
     expect(auditLines(cwd).at(-1)?.reason).toBe('shell-no-write');
   });
 });
+
+/**
+ * v1.6.6 / REQ-084：发布闸硬化 —— agent 只能 `--dry-run` 预演；真实 bump 由人在外部终端。
+ *
+ * `--bump … --confirm` 不再走白名单（node 载体），`npm run release -- --bump … --confirm`
+ * 不再靠 class 4 盲放；两者一律 `guard_deny` / `kind=release-bump` / `reason=shell-release-bump`，
+ * 文案明确「版本 bump 只能由人在外部终端执行；agent 只能 --dry-run 预演」。`--dry-run` 形式仍放行。
+ */
+describe('发布闸：agent 只能 --dry-run，真实 bump 由人工终端（v1.6.6 / REQ-084）', () => {
+  let cwd: string;
+
+  function makeReleaseWorkspace(): string {
+    const dir = makeWorkspace();
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    writeFileSync(
+      join(dir, 'scripts', 'release.mjs'),
+      '#!/usr/bin/env node\nimport { execFileSync } from "node:child_process";\nexecFileSync("npm", ["publish"]);\ngit("commit");\n',
+      'utf-8',
+    );
+    return dir;
+  }
+
+  beforeEach(() => {
+    cwd = makeReleaseWorkspace();
+  });
+
+  afterEach(() => {
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  it('`--bump patch --confirm`（node 载体）→ deny release-bump，文案明确人工终端', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      'node scripts/release.mjs --bump patch --confirm',
+      'node scripts/release.mjs --bump minor --reason 新增用户可见能力 --confirm',
+      'node scripts/release.mjs --bump patch --confirm --confirm-twice',
+      'node scripts/release.mjs --bump patch',
+      'node scripts/release.mjs --bump patch --dry-run --confirm',
+    ]) {
+      const message = guard(shellExecution(cwd, command));
+      expect(typeof message, command).toBe('string');
+      expect(String(message), command).toContain('版本 bump 只能由人在外部终端执行；agent 只能 `node scripts/release.mjs --dry-run` 预演');
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.event, command).toBe('guard_deny');
+      expect(row.decision, command).toBe('deny');
+      expect(row.kind, command).toBe('release-bump');
+      expect(row.reason, command).toBe('shell-release-bump');
+      expect(row.detail?.reason, command).not.toBe('release-bump-allowlisted');
+    }
+  });
+
+  it('`npm run release -- --bump patch --confirm` 同拒（class4 盲放路径堵死）', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    for (const command of [
+      'npm run release -- --bump patch --confirm',
+      'npm run release -- --bump patch --confirm --confirm-twice',
+      'npm run release -- --bump patch',
+      'npm run release -- --dry-run --bump patch --confirm',
+      'pnpm run release -- --bump minor --reason x --confirm',
+    ]) {
+      const message = guard(shellExecution(cwd, command));
+      expect(typeof message, command).toBe('string');
+      expect(String(message), command).toContain('版本 bump 只能由人在外部终端执行；agent 只能 `node scripts/release.mjs --dry-run` 预演');
+      const row = auditLines(cwd).at(-1)!;
+      expect(row.decision, command).toBe('deny');
+      expect(row.kind, command).toBe('release-bump');
+      expect(row.reason, command).toBe('shell-release-bump');
+    }
+  });
+
+  it('`--dry-run --bump patch`（node 与 npm 载体）仍 allow，不误伤预演', () => {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run --bump patch'))).toBeUndefined();
+    const row = auditLines(cwd).at(-1)!;
+    expect(row.event).toBe('guard_shell_unresolved');
+    expect(row.kind).toBe('undecidable');
+    expect(row.detail?.reason).toBe('release-bump-allowlisted');
+    expect(guard(shellExecution(cwd, 'node scripts/release.mjs --bump patch --dry-run 2>&1 | Select-Object -First 2'))).toBeUndefined();
+    expect(auditLines(cwd).at(-1)?.detail?.reason).toBe('release-bump-allowlisted');
+    expect(guard(shellExecution(cwd, 'npm run release -- --dry-run --bump patch'))).toBeUndefined();
+    const npmRow = auditLines(cwd).at(-1)!;
+    expect(npmRow.event).toBe('guard_shell_unresolved');
+    expect(npmRow.decision).toBe('warn');
+    expect(npmRow.reason).not.toBe('shell-release-bump');
+    expect(guard(shellExecution(cwd, 'npm run release -- --bump patch --dry-run'))).toBeUndefined();
+  });
+});

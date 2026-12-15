@@ -58,7 +58,7 @@
 - **发布闸硬化（REQ-084）**：guard 的 `--bump … --confirm` 不再放行 —— 只有 `--dry-run` 预演可过；`--bump … --confirm` 与 `npm run release -- --bump … --confirm`（node / 包管理器两载体）一律 deny（新 kind `release-bump` / reason `shell-release-bump`，文案「版本 bump 只能由人在外部终端执行；agent 只能 `--dry-run` 预演」）。`scripts/release.mjs` 距上次发布 `< 24h` 再发 patch 改为硬拒绝 **exit 1 零写盘**，`--confirm-twice` 保留兼容但已废弃、不再能绕过。
 
 ### Notes
-- 验证基线（2026-12-15 实测，收敛 + 硬化后）：`node dsh/test/guard.js`、`npx vitest run --maxWorkers=4`、`openfeel lint i18n` 全 0（确切计数见 `docs/releases/v1.6.6.md`）。
+- 验证基线（2026-12-15 实测，收敛 + 硬化后）：`node dsh/test/guard.js` **220/220**（exit 0）、`npx vitest run --maxWorkers=4` **115 文件 / 2877 用例**（exit 0）、`openfeel lint i18n` **1384 键**（exit 0）、`npx tsc --noEmit` exit 0。
 - 本批次是 **patch**（1.6.5 → 1.6.6）：合并 1.6.6–1.6.9 四个批次（新增 CLI 子命令 `archive delete`、`test plan`、`req plan` 文本入口，新增 `feel_req action=plan` / `feel_archive action=delete`，JSON 契约 52/53 → 54/55、错误码表 20 → 26 行），无破坏性变更；DSH 工具数仍 15。
 - 原 1.6.7–1.6.9 是未 push / 未发布的本地中间版本（npm 上仍为 1.6.5），已全部收敛进本次 1.6.6；四个 `flow-archive` 版本分片保留，不 push、不 npm publish、不打 tag。
 - 发布走 CI（push master 后自动 `npm publish` 两个包），**不手动 publish、不打 tag**。
@@ -1202,4 +1202,3 @@
 
 ### Fixed
 - 一期部署验证：首个测试项目端到端跑通，产出部署对比分析报告
-

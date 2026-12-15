@@ -120,16 +120,18 @@ npm run release —— 发布链路一条命令
   -h, --help         显示本帮助。
 
 版本递增（v1.6.5 / REQ-074 A74.2；独立模式，不进六步链）
-  --bump <kind>      patch | minor | major：目标版本 = 上次发布基线递增（不取当前 package.json）。
+   --bump <kind>      patch | minor | major：目标版本 = 上次发布基线递增（不取当前 package.json）。
                      当前版本已等于目标 → 打印 no-op、exit 0、零写盘。
-                     写 package.json / dsh/package.json / package-lock.json 的 4 个版本字段；
+                     写 package.json / dsh/package.json / package-lock.json 的 5 个版本字段
+                     （含 dsh/package.json 的 openfeel.requiresCli = ">=<新版本>"）；
                      不写 CHANGELOG / VERSIONS / 文档（归发布批次人工）。
   --reason <text>    minor / major 必须给出理由（缺 → exit 1 零写盘）。
   --confirm          真实 bump 必须显式确认（缺 → exit 1 零写盘）；只约束 --bump，
                      --publish / --push 语义不变（不需要它）。
-  --confirm-twice    距上次发布 < 24h 仍要再发 patch 时的第二次确认（与 --confirm 各管各的）；
-                     只 warn 不是硬门。数据源 .openfeel/release/last.json → flow-archive 的
-                     archived_at；都拿不到则不 warn。
+  --confirm-twice    已废弃（保留兼容，不再能绕过）：v1.6.6 / REQ-084 起距上次发布
+                      < 24h 再发 patch 是**硬拒绝**（exit 1 零写盘）。数据源
+                      .openfeel/release/last.json → flow-archive 的 archived_at；
+                      都拿不到则不触发冷却门。
   --dry-run --bump  只打印 old → new + 本批次清单（REQ / 阶段 / 改动文件=null），零写盘零 git。
 
 批次清单（--bump 打印；真实模式下才跑 git）
@@ -511,8 +513,9 @@ export function buildBatchSummary({
 }
 
 /**
- * <24h 再发 patch 的 warn（**不是硬门**：只 warn + 真实 bump 额外要 `--confirm-twice`）。
- * `lastReleaseAt` 拿不到 → 不 warn（宁可漏报不可造假）。
+ * <24h 再发 patch 的判定（v1.6.6 / REQ-084 起在调用点升级为硬门：真实 bump exit 1
+ * 零写盘；`--confirm-twice` 已废弃、不再能绕过）。
+ * `lastReleaseAt` 拿不到 → 不触发（宁可漏报不可造假）。
  */
 export function warnRecentRelease({ nowMs, lastReleaseAt, kind }) {
   if (kind !== 'patch') return { recent: false, hours: null };
@@ -1026,9 +1029,11 @@ export function runRelease(options = {}) {
     });
     const marker = readReleaseMarker({ cwd, readText, fileExists });
     const lastReleaseAt = marker !== null ? marker.ms : baseline.archivedAt;
+    // v1.6.6 / REQ-084：< 24h 再发 patch 从「warn + --confirm-twice」升级为硬门
+    // （见下方 `if (recent.recent)`）；`warnRecentRelease` 的判定口径本身不变。
     const recent = warnRecentRelease({ nowMs: nowMs(), lastReleaseAt, kind });
     batch.warn = recent.recent
-      ? `距上次发布约 ${recent.hours.toFixed(1)}h（< 24h）再发 patch：同批不连发；真实 bump 需 --confirm-twice`
+      ? `距上次发布约 ${recent.hours.toFixed(1)}h（< 24h）再发 patch：同批不连发，硬拒（--confirm-twice 已废弃，不再能绕过）`
       : null;
 
     // 真实动作前打印本批次清单（dry-run 同样打印，但 files=null）
@@ -1055,9 +1060,12 @@ export function runRelease(options = {}) {
     if (!opts.confirm) {
       return failBumpWithBatch('--bump 会改版本号，需 --confirm（确认这次要动版本）');
     }
-    if (recent.recent && !opts.confirmTwice) {
+    // v1.6.6 / REQ-084：< 24h 再发 patch 的冷却硬门 —— 不提供任何绕过旗标
+    //（`--confirm-twice` 保留解析但已废弃；脚本无法区分人工 / agent，旗标会被自动带上，
+    // 只有硬门不可绕过）。dry-run 已在上方 return，预演仍可看本批次清单。
+    if (recent.recent) {
       return failBumpWithBatch(
-        '距上次发布 < 24h 再发 patch：需 --confirm-twice（二次确认「明知连发仍要发」）',
+        `距上次发布约 ${recent.hours.toFixed(1)}h（< 24h）再发 patch：同批不连发，硬拒（--confirm-twice 已废弃、不再能绕过；请把改动并入同一批次再发）`,
       );
     }
 

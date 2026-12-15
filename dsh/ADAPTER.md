@@ -13,9 +13,9 @@
 - **落点**：`ctx.tools`（15 个 `feel_*` 工具）、`ctx.commands`（`/feel`）、
   `ctx.systemPrompt`（`<feel_mode>` 纪律段 + 每轮提醒段）。不写任何领域状态。
 - **契约**：CLI 的 `--json` 出口以 [`docs/json-contract.md`](https://github.com/Liuary/OpenFeel/blob/master/docs/json-contract.md) 为**单一权威**
-  （v1.6.5 起 52 个成功出口 / 53 个注册 `--json` 选项）；本适配器只消费、不重实现。
+  （v1.6.6 起 54 个成功出口 / 55 个注册 `--json` 选项）；本适配器只消费、不重实现。
 - **升级**：`npm i -g openfeel@latest` → 重启 DSH。适配器版本要求见 `package.json`
-  的 `openfeel.requiresCli`（≥1.6.5；`config unset` 与 `feel_verify action=config_unset` 是硬依赖）。
+  的 `openfeel.requiresCli`（≥1.6.6；`archive delete` / `feel_archive action=delete` / `feel_req action=plan` / 发布闸硬化是硬依赖）。
 
 ## 设计边界
 
@@ -313,6 +313,7 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
 - **克制规则（REQ-074 / A74.1—A74.5）落到适配器可见面**：① feel_mode 提示段新增「版本纪律」（版本只在发布窗口动 / 一次发布=一个批次 / 新想法进 backlog / 同批不连发 patch / 结构性才 minor、破坏性才 major；四组渲染仍在 ≤1200 字符 / ≤25 行内：zh 802 / 919，en 1070 / 1186，16/19/15/18 行，parity 5/5）；② **不新增工具、不新增 CLI 子命令、不做 dashboard/metrics 采集、不做批次锁、不做 `<24h` 硬门** —— 本版只把规则做成「`--bump` + 本批次清单 + 24h warn + `--confirm` / `--confirm-twice`」与提示词/模板判据；③ reviewer 模板新增「过度设计」5 判据（不必要抽象 / 新依赖 / 兼容层 / IO 分支 / REQ 外公开契约），**计划外改动必须落 blocking REV**（`feel_flow action=review_add` + `auto_fix`），不得只口头。
 - **发布预演放行（REQ-072 / A72.1—A72.2）对适配器的影响**：guard 现在放行**仓库自身**的 `node scripts/release.mjs` + 纯预演参数（`argv ⊆ {--dry-run, --skip-build}`，realpath 绑定「含 `.openfeel/` 的项目根」）→ class 4 warn + 审计 `detail.reason='release-dry-run-allowlisted'`；TEMP / 仓外同名脚本与任何真实发布/提交参数仍 class 1 拒绝。**`--bump` / `--reason` / `--confirm` / `--confirm-twice` 不进白名单**，带新参数一律走 `npm run release -- ...`（既有 class4 warn 路径）——这是**已知边界**，本版不扩 guard 白名单。
   - **已被 v1.6.8 / REQ-079 推翻**：「`--bump` 不进白名单、带新参数一律走 `npm run release -- ...`」不再成立。现在 `--bump <kind>` 与 `--dry-run` 在同一份白名单里（reason 区分 `release-bump-allowlisted` / `release-dry-run-allowlisted`），而真实发布参数改由硬拒处理（见下方 v1.6.8 节）。
+  - **已被 v1.6.6 收敛 / REQ-084 再次收紧**：bump 白名单只放行 `--dry-run` 预演；真实 bump（`--bump … --confirm`，node 与 `npm run release` 两载体）一律 `release-bump` / `shell-release-bump` 硬拒，`--confirm-twice` 已废弃（< 24h 再发 patch 为硬门）。
 - **兼容性**：适配器改动面**只有两处、都不改工具数**——① `lib/tools/index.js` 的 `feel_verify` action 枚举与 case（`config_unset`）；② `lib/guard.js` 的发布预演放行分支（只新增放行，deny 走原路径，A67.5 断言零改动）。本版抬 `requiresCli` 基底并新增本节。
 
 ## v1.6.8（批次进行中）：写路径口径统一（REQ-079）
@@ -321,7 +322,7 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
 
 - **已知边界一：`openfeel` 写子命令按子命令判定**。`openfeel` **仍然在** `READONLY_PROGRAMS` 里（只读子命令保持零成本放行、审计 `shell-no-write`）；写类判定由 `isOpenFeelWriteInvocation` 按三张表收窄：写类动词（`archive` / `config` / `model` / `plan` / `knowledge` / `lint` / `roadmap` / `dev` / `project` / `view` / `dashboard`）+ 每动词只读子命令白名单 + 裸命令即写（`update` / `setup` / `init` / `migrate` / `dashboard`）。**未登记进写类动词表的 CLI 动词仍走 `READONLY_PROGRAMS` 放行（fail-open 边界）**—— 新增写型 CLI 子命令时必须同步改这三张表（`dsh/lib/guard.js` 的 `OPENFEEL_WRITE_CAPABLE_VERBS` / `OPENFEEL_READONLY_SUBCOMMANDS` / `OPENFEEL_BARE_WRITE_VERBS`），否则该动词会被静默放行。`archive list` **不是**只读子命令（它是「归档名为 list 的阶段」）——`archive` 的只读集合为空。
 - **已知边界二：`node <脚本> --check` 不再豁免正文检查**。`--check` 曾让 `node` 跳过脚本正文，于是 `node scripts/release.mjs --check` 与不带 `--check` 得到两个结论（`undecidable` vs `whole-tree`）。现在 `--check` 只影响「是否执行」，**不影响「是否读正文」**：两者同结论。代价：**零写盘**的 `node scripts/build-market-index.mjs --check` 从 `undecidable` 翻成「读正文 → 写目标（`docs/market/index.json`）」→ 按相位判定（`plan_*` / `done` 等相位会被拒）；CI 走 `npm run market:index:check`（npm 形式仍是第 4 类）不受影响。`node dsh/lib/guard.js` 仍是 `undecidable`（非 `scripts/**` 的 node 脚本默认不读正文）。
-- **发布参数与 bump**：① `--bump <kind>` 进白名单（值感知，`--bump=patch` 也算；须带 `--dry-run` 或 `--confirm`；`--reason <文本>` 被消费；realpath 必须等于 `<项目根>/scripts/release.mjs`）→ class 4 warn + `release-bump-allowlisted`，**不经过 whole-tree 相位门**（发版收口常在 `done`、无活跃阶段；这是自觉让步，由 `--confirm` + 独立 reason 兜底）；② `--publish` / `--tag` / `--push` / `--commit-archive` **无条件拒绝**（第 1 类 `shell-release-publish`，与相位无关），`npm run release -- --publish` 这种第 4 类盲放路径同样被挡（先解析透传 argv 再判）；③ `scripts/release.mjs --bump` 现在写 **5** 个版本字段（新增 `dsh/package.json` 的 `openfeel.requiresCli = ">=<新版本>"`），`checkVersionConsistency` 对「缺失 / 旧值」都返回 `ok:false` 并点名该字段。
+- **发布参数与 bump（v1.6.6 / REQ-084 收紧后的现行口径）**：① **agent 只能 `--dry-run` 预演**：`--bump <kind> --dry-run`（值感知，`--bump=patch` 也算；`--reason <文本>` 被消费；realpath 必须等于 `<项目根>/scripts/release.mjs`）→ class 4 warn + `release-bump-allowlisted`；② **真实 bump 一律硬拒**：`--bump … --confirm`、缺 `--dry-run` 的 bump、以及 `npm run release -- --bump … --confirm`（node 与包管理器两载体）→ 第 1 类 `kind=release-bump` / `reason=shell-release-bump`，文案「版本 bump 只能由人在外部终端执行；agent 只能 `--dry-run` 预演」（与相位无关）；③ `--publish` / `--tag` / `--push` / `--commit-archive` **无条件拒绝**（第 1 类 `shell-release-publish`，与相位无关），`npm run release -- --publish` 这种第 4 类盲放路径同样被挡；④ `scripts/release.mjs --bump` 写 **5** 个版本字段（含 `dsh/package.json` 的 `openfeel.requiresCli = ">=<新版本>"`），`checkVersionConsistency` 对「缺失 / 旧值」都返回 `ok:false` 并点名该字段；⑤ `scripts/release.mjs` 距上次发布 `< 24h` 再发 patch → **exit 1 零写盘**（`--confirm-twice` 保留兼容但已废弃、不再能绕过）。
 - **兼容性**：不改 shellGate 默认档（`dsh/cordis.patch.yml` 保持注释）、不动 `READONLY_PROGRAMS` 里与 openfeel 无关的条目、不新增工具/子命令。
 
 ## v1.6.9（批次进行中）：release 白名单对输出重定向 / 管道稳健（REQ-081）
@@ -341,7 +342,7 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
   - **PowerShell 尾说明**：上面示例中的 `Select-Object -First 2` / `Out-Null` 是 PowerShell 的管道尾（白名单容忍的只读消费者）；bash 等价写法为 `head -n 2` / `>/dev/null`（同样放行）。
 
 - **已知失效边界（回落正文分类 → 非 exec 相位被拒；拿不到白名单 reason）**：
-  - 带**非空目标**的重定向：`--dry-run > out.txt`、`--bump patch --confirm 2>err.log`（真实落盘写，必须继续走写目标门）；
+  - 带**非空目标**的重定向：`--dry-run > out.txt`、`--bump patch --dry-run 2>err.log`（真实落盘写，必须继续走写目标门）；
   - 输入重定向：`--dry-run < input.txt`（改变脚本 stdin 来源，保持 fail-closed）；
   - 单 `&` 后台符：`--dry-run & rm -rf y`（`splitShellStatements` 不切单 `&`，放行会让 `rm` 被整条吞掉）；
   - 非只读管道尾：`| tee log.txt` / `| jq .` / `| sort -o out.txt` / `| ForEach-Object { … }`；
@@ -352,6 +353,16 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
 - **非命令位内联解释器不再零审计（REQ-081-F1）**：`node scripts/release.mjs --dry-run 2>&1 | node -e "1" --publish` 以前被 `matchInlineInterpreter` 当「只读内联」**零审计放行**（整条语句的 argv 被吞掉）；现在同一语句已解析出 `node <脚本>` 载体时改落 1 行 `guard_shell_unresolved`（warn / kind=undecidable）。单独的 `node -e "console.log(1)"` 仍是 `readonly-interpreter`、零审计（日常诊断不受影响）。
 - **代价（自觉让步，公开）**：非只读管道尾在本次是「**不放行**」而不是「拒绝」—— 它回落正文分类，在 exec 相位仍可能因正文 whole-tree 被放行；彻底收口（管道尾逐段 `analyzeShellStatement`）须单列 REQ。相对改动前「allowlist 的 `continue` 直接把管道尾整条跳过」，这是收紧。
 - **兼容性**：不改 shellGate 默认档（`dsh/cordis.patch.yml` 保持注释）、不新增工具/子命令、`dsh/test/guard.js` 既有 203 条断言零改动（新增 A81.1—A81.7 共 9 条 → 实测 212/212）。`dsh/lib/guard.js` 的改动需**重启宿主**才对运行中的 guard 生效。
+
+## v1.6.6（版本线收敛 + 发布闸硬化，REQ-084）
+
+> 基线：CLI `1.6.6`（`openfeel.requiresCli >=1.6.6`）；工具面**仍 15 个**。v1.6.5 / v1.6.8 / v1.6.9 分节保留为演进记录，现行 release 口径以本节为准。
+
+- **版本线收敛**：原 1.6.6–1.6.9 四个未 push / 未发布的本地中间版本已倒序 revert 并合并为单次 **1.6.6**；新能力（`archive delete` / `feel_archive action=delete`、`feel_req action=plan`、`req plan --text/--file`、只读白名单补漏、release 白名单稳健、`--check` 语义对齐等）全部保留，工具数仍 15。
+- **agent 只 `--dry-run`**：`node scripts/release.mjs --dry-run`（含 `--dry-run --bump patch`）与 `npm run release -- --dry-run` 可预演；`--bump … --confirm`、缺 `--dry-run` 的 bump、`npm run release -- --bump … --confirm`（node / 包管理器两载体）一律 **deny**（第 1 类 `kind=release-bump` / `reason=shell-release-bump`，文案「版本 bump 只能由人在外部终端执行；agent 只能 `--dry-run` 预演」），与相位无关。
+- **真实 bump 由人工终端执行**：`node scripts/release.mjs --bump patch|minor|major --confirm`（minor/major 需 `--reason`）只由人在外部终端执行，写 5 个版本字段。
+- **同批不连发（硬门）**：`scripts/release.mjs` 距上次发布 `< 24h` 再发 patch → **exit 1 零写盘**；`--confirm-twice` 保留兼容但已废弃、不再能绕过。`--dry-run` 预演仍 exit 0、零写盘。
+- **重启宿主生效**：guard 改动在 `dsh/lib/guard.js`，升级后必须重启 harness。
 
 ## 目录
 

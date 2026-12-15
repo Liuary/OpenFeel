@@ -2169,9 +2169,9 @@ const RELEASE_DRY_RUN_SAFE_FLAGS = new Set(['--dry-run', '--skip-build']);
 
 /**
  * v1.6.8 / REQ-079：`--bump` 模式的闭合集合（值感知：`--bump` / `--reason` 由
- * `parseReleaseArgv` 消费，不进本集合）。比预演多了三个真实 bump 必需/可选的开关：
- * `--confirm`（缺省必填；`--dry-run` 时不需要）、`--confirm-twice`（24h 内连发确认）、
- * `--json`（机器可读出口，零写盘）。
+ * `parseReleaseArgv` 消费，不进本集合）。v1.6.6 / REQ-084 收紧后只放行带 `--dry-run`
+ * 的预演；`--confirm` / `--confirm-twice` 等只作为 WHITELIST 之外的已知开关保留在
+ * 解析集合里（`--bump … --confirm` 已被语句级 `releaseBumpSegmentHit` 硬拒）。
  */
 const RELEASE_BUMP_SAFE_FLAGS = new Set([
   '--dry-run', '--skip-build', '--confirm', '--confirm-twice', '--json',
@@ -2466,6 +2466,124 @@ function releasePublishSegmentHit(name, rest) {
   return releaseArgvHasPublish(rest.slice(argvStart));
 }
 
+/**
+ * v1.6.6 / REQ-084：release argv 是否属于「真实 bump / 意图真实 bump」。
+ *
+ * 规则（与 plan T4 一致）：argv 出现 `--bump` / `--bump=<kind>`，且
+ * **带 `--confirm` 或没带 `--dry-run`** → 命中。值感知跳过 `--reason` 的取值
+ * （`--reason <text>` 的 `<text>` 不是 flag，不能被误读）。`--bump patch --dry-run`
+ * （以及 `--dry-run` 在任意位置）不命中 —— 那是 agent 唯一允许的预演形态。
+ *
+ * 为什么不能只靠白名单：真实 bump 若不被 `releaseAllowlistReason` 吸收，会回落
+ * 正文分类（脚本正文含 `git commit`）→ 在 exec_running 下可能被 whole-tree 放行，
+ * 或经 `npm run release` 走 class 4 盲放。所以必须像发布参数一样**语句级硬拒**。
+ *
+ * @param {string[]} extra release 脚本之后的 token
+ * @returns {boolean}
+ */
+function releaseArgvHasRealBump(extra) {
+  let hasBump = false;
+  let dryRun = false;
+  let confirm = false;
+  for (let index = 0; index < extra.length; index += 1) {
+    const token = extra[index];
+    if (token === '|') break;
+    const redirectEnd = pureRedirectSpan(extra, index);
+    if (redirectEnd !== -1) { index = redirectEnd - 1; continue; }
+    if (token === '--bump' || token.startsWith('--bump=')) {
+      hasBump = true;
+      // `--bump <kind>`：跳过取值（非法/缺失也仍是 bump 意图，继续扫描其余 token）
+      if (token === '--bump' && index + 1 < extra.length && !extra[index + 1].startsWith('-')) index += 1;
+      continue;
+    }
+    if (token === '--reason') {
+      // `--reason <text>`：跳过取值，避免把说明文字里的 `--confirm` 当 flag
+      if (index + 1 < extra.length) index += 1;
+      continue;
+    }
+    if (token.startsWith('--reason=')) continue;
+    if (token === '--dry-run') { dryRun = true; continue; }
+    if (token === '--confirm') { confirm = true; continue; }
+  }
+  return hasBump && (confirm || !dryRun);
+}
+
+/**
+ * 单段真实 bump 判定（命令位已确定）—— node / npm 两载体，与 `releasePublishSegmentHit`
+ * 同一套位置参数语义（`npm run release -- <argv>` / `pnpm|yarn|bun run release`）。
+ *
+ * @param {string} name 段首命令名（已归一）
+ * @param {string[]} rest 段内其余 token
+ * @returns {boolean}
+ */
+function releaseBumpSegmentHit(name, rest) {
+  if (name === 'node') {
+    let scriptAt = -1;
+    for (let cursor = 0; cursor < rest.length;) {
+      const redirectEnd = pureRedirectSpan(rest, cursor);
+      if (redirectEnd !== -1) { cursor = redirectEnd; continue; }
+      if (rest[cursor].startsWith('-')) { cursor += 1; continue; }
+      scriptAt = cursor;
+      break;
+    }
+    if (scriptAt === -1) return false;
+    if (!/^release\.[cm]?js$/i.test(basename(rest[scriptAt]))) return false;
+    return releaseArgvHasRealBump(rest.slice(scriptAt + 1));
+  }
+  if (name !== 'npm' && name !== 'pnpm' && name !== 'yarn' && name !== 'bun') return false;
+  const positionals = [];
+  for (let cursor = 0; cursor < rest.length;) {
+    const redirectEnd = pureRedirectSpan(rest, cursor);
+    if (redirectEnd !== -1) { cursor = redirectEnd; continue; }
+    const token = rest[cursor];
+    if (!token.startsWith('-') && token !== '--') positionals.push({ token, at: cursor });
+    cursor += 1;
+  }
+  const sub = (positionals[0]?.token ?? '').toLowerCase();
+  const viaRun = sub === 'run' || sub === 'run-script' || sub === 'rum';
+  const script = (viaRun ? (positionals[1]?.token ?? '') : (name === 'yarn' || name === 'bun' ? sub : '')).toLowerCase();
+  if (script !== 'release') return false;
+  const wantedAt = positionals[(viaRun ? 2 : 1) - 1]?.at;
+  const argvStart = wantedAt === undefined ? rest.length : wantedAt + 1;
+  return releaseArgvHasRealBump(rest.slice(argvStart));
+}
+
+/**
+ * 真实版本 bump 命中（v1.6.6 / REQ-084）：**命中即硬拒，与相位无关**。
+ *
+ * 与 `matchReleasePublishInvocation` 同构（逐管道段 + 分组符归一化），覆盖
+ * `node …/release.mjs <argv>` 与 `npm|pnpm|yarn|bun run release -- <argv>` 两载体。
+ * agent 只允许 `--dry-run` 预演；真实 bump 只能由人在外部终端执行。
+ *
+ * @param {string} statement 单条 shell 语句
+ * @returns {string | null} 命中时返回可读片段
+ */
+function matchReleaseBumpInvocation(statement) {
+  for (const segment of splitPipelineSegments(tokenizeShell(statement))) {
+    let commandAt = 0;
+    for (;;) {
+      const redirectEnd = pureRedirectSpan(segment, commandAt);
+      if (redirectEnd === -1) break;
+      commandAt = redirectEnd;
+    }
+    let commandToken = '';
+    while (commandAt < segment.length) {
+      commandToken = normalizeGroupedToken(segment[commandAt]);
+      if (commandToken !== '') break;
+      commandAt += 1;
+    }
+    if (commandToken === '') continue;
+    const rest = segment
+      .slice(commandAt + 1)
+      .map((token) => normalizeGroupedToken(token))
+      .filter((token) => token !== '');
+    if (releaseBumpSegmentHit(commandNameOf(commandToken), rest)) {
+      return truncateCommand(statement, 160) ?? 'release --bump';
+    }
+  }
+  return null;
+}
+
 /* ── v1.6.9 / REQ-081 T4：管道尾只读窄口 ─────────────────────────────────────
  *
  * 为什么必须有：`classifyShellCommand` 的 allowlist 分支用 `continue`，一旦放行就**不再**
@@ -2525,10 +2643,13 @@ function releasePipeTailAllowed(tokens) {
  * 3. 从载体目录向上找到最近含 `.openfeel/` 的目录作为项目根，且载体相对项目根**恰为**
  *    `scripts/release.mjs` —— 这条是防后门的关键：把 `release.mjs` 复制到 `os.tmpdir()`
  *    或仓外目录后，没有含 `.openfeel/` 的祖先 / 相对路径不符，一律 null；
- * 4. argv 经 `parseReleaseArgv` **值感知**解析后落在两个闭合集合之一（REQ-079 决策 a）：
+ * 4. argv 经 `parseReleaseArgv` **值感知**解析后落在两个闭合集合之一（REQ-079 决策 a；
+ *    v1.6.6 / REQ-084 收紧）：
  *    - 纯预演：全部 ∈ `RELEASE_DRY_RUN_SAFE_FLAGS` → `release-dry-run-allowlisted`；
- *    - 真 bump：全部 ∈ `RELEASE_BUMP_SAFE_FLAGS`、`--bump` 取值合法、且带 `--dry-run`
- *      或 `--confirm` → `release-bump-allowlisted`。
+ *    - bump 预演：全部 ∈ `RELEASE_BUMP_SAFE_FLAGS`、`--bump` 取值合法、且**必须带
+ *      `--dry-run`** → `release-bump-allowlisted`。真实 bump（`--confirm`、或既无
+ *      `--dry-run` 又无 `--confirm` 的裸参数）不再放行 —— 它已被语句级
+ *      `releaseBumpSegmentHit` 以 `release-bump` 硬拒；即使漏到这里也返回 null。
  *    `--publish` / `--commit-archive` / `--tag` / `--push` 在 `parseReleaseArgv` 里**先**被
  *    拒（error），永远拿不到这两个 reason。
  *
@@ -2555,8 +2676,8 @@ function releaseAllowlistReason(statement, scriptInvocation, baseDir) {
   if (parsed.error !== null) return null;
   if (parsed.bump !== null) {
     if (![...parsed.flags].every((flag) => RELEASE_BUMP_SAFE_FLAGS.has(flag))) return null;
-    // bump 必须伴随「零写盘预演」或「真实写版本字段的确认」之一，否则只是裸参数。
-    if (!parsed.flags.has('--dry-run') && !parsed.flags.has('--confirm')) return null;
+    // v1.6.6 / REQ-084：agent 只能 `--dry-run` 预演；真实 bump 归人在外部终端。
+    if (!parsed.flags.has('--dry-run')) return null;
     return 'release-bump-allowlisted';
   }
   return [...parsed.flags].every((flag) => RELEASE_DRY_RUN_SAFE_FLAGS.has(flag))
@@ -3954,7 +4075,7 @@ function analyzeShellStatement(statement, shell, baseDir, vars = new Map()) {
  *   （1/2 类命中时 class 为 1/2；不可判定时 class 为 `undecidable`；确认只读为 `none`）。
  *
  * @param {{ command: string, baseDir: string, shell: 'bash'|'pwsh'|'cmd', depth?: number }} input
- * @returns {{ kind: 'indirect'|'openfeel-write'|'release-publish'|'whole-tree'|'targets'|'undecidable'|'none'|'readonly-interpreter', detail: string, targets: string[], undecidable: boolean, phases?: string[], gitSubcommand?: string, repoOverride?: boolean, gitConfig?: boolean, wrapper?: { wrapper: string, scriptPath: string, class: string, reason: string } }}
+ * @returns {{ kind: 'indirect'|'openfeel-write'|'release-publish'|'release-bump'|'whole-tree'|'targets'|'undecidable'|'none'|'readonly-interpreter', detail: string, targets: string[], undecidable: boolean, phases?: string[], gitSubcommand?: string, repoOverride?: boolean, gitConfig?: boolean, wrapper?: { wrapper: string, scriptPath: string, class: string, reason: string } }}
  */
 export function classifyShellCommand({ command, baseDir, shell, depth = 0 }) {
   const statements = splitShellStatements(command);
@@ -4012,6 +4133,15 @@ export function classifyShellCommand({ command, baseDir, shell, depth = 0 }) {
       return { kind: 'release-publish', detail: releasePublish, targets: [], undecidable: false };
     }
 
+    // 第 1 类：真实版本 bump（v1.6.6 / REQ-084）—— agent 只能 `--dry-run` 预演，
+    // `--bump … --confirm` / 缺 `--dry-run` 的 bump（node 与 `npm run release` 两载体）
+    // 无条件硬拒。顺序在 release-publish 之后、openfeel 判定之前；排在 release 白名单
+    // 之前，避免 npm 路径靠 class 4 盲放、node 路径在 exec 相位回落正文放行。
+    const releaseBump = matchReleaseBumpInvocation(statement);
+    if (releaseBump !== null) {
+      return { kind: 'release-bump', detail: releaseBump, targets: [], undecidable: false };
+    }
+
     // 第 1 类：shell 跑 openfeel 写子命令
     const openfeel = matchOpenFeelWrite(statement);
     if (openfeel !== null) return { kind: 'openfeel-write', detail: openfeel, targets: [], undecidable: false };
@@ -4054,7 +4184,7 @@ export function classifyShellCommand({ command, baseDir, shell, depth = 0 }) {
           shell: wrapper.shell,
           depth: depth + 1,
         });
-        if (nested.kind === 'indirect' || nested.kind === 'openfeel-write' || nested.kind === 'release-publish' || nested.kind === 'whole-tree') return nested;
+        if (nested.kind === 'indirect' || nested.kind === 'openfeel-write' || nested.kind === 'release-publish' || nested.kind === 'release-bump' || nested.kind === 'whole-tree') return nested;
         targets.push(...nested.targets);
         if (nested.undecidable) {
           undecidable = true;
@@ -4118,7 +4248,7 @@ export function classifyShellCommand({ command, baseDir, shell, depth = 0 }) {
         shell: scriptInvocation.shell ?? 'bash',
         depth: depth + 1,
       });
-      if (nested.kind === 'indirect' || nested.kind === 'openfeel-write' || nested.kind === 'release-publish' || nested.kind === 'whole-tree') {
+      if (nested.kind === 'indirect' || nested.kind === 'openfeel-write' || nested.kind === 'release-publish' || nested.kind === 'release-bump' || nested.kind === 'whole-tree') {
         wrapper = {
           wrapper: scriptInvocation.wrapper,
           scriptPath: scriptInvocation.scriptPath,
@@ -5232,8 +5362,16 @@ export function createOpenFeelGuard(options = {}) {
       // 与相位无关（`--publish` / `--tag` / `--push` / `--commit-archive` 是不可逆外部动作）。
       if (classification.kind === 'release-publish') {
         return denyDecidable('shell-release-publish', t(
-          `OpenFeel 写入门禁：禁止用 shell 执行真实发布/推送参数（${classification.detail}）。\`--publish\` / \`--tag\` / \`--push\` / \`--commit-archive\` 会改 npm registry / 打 tag / 推远端，属不可逆外部动作，任何相位都不放行（\`npm run release -- --publish\` 同样在此拒绝）；发布只能由用户在外部终端手动执行。预演与 bump 请用 \`node scripts/release.mjs --dry-run\` / \`--bump <kind> --confirm\`。`,
-          `OpenFeel write guard: real publish/push flags via the shell are not allowed (${classification.detail}). \`--publish\` / \`--tag\` / \`--push\` / \`--commit-archive\` touch the npm registry, tags or remotes — irreversible external actions, refused in every phase (including \`npm run release -- --publish\`); publishing must be done by the user in an external terminal. Use \`node scripts/release.mjs --dry-run\` / \`--bump <kind> --confirm\` for dry runs and bumps.`,
+          `OpenFeel 写入门禁：禁止用 shell 执行真实发布/推送参数（${classification.detail}）。\`--publish\` / \`--tag\` / \`--push\` / \`--commit-archive\` 会改 npm registry / 打 tag / 推远端，属不可逆外部动作，任何相位都不放行（\`npm run release -- --publish\` 同样在此拒绝）；发布只能由用户在外部终端手动执行。预演请用 \`node scripts/release.mjs --dry-run\`（agent 只允许 \`--dry-run\`）。`,
+          `OpenFeel write guard: real publish/push flags via the shell are not allowed (${classification.detail}). \`--publish\` / \`--tag\` / \`--push\` / \`--commit-archive\` touch the npm registry, tags or remotes — irreversible external actions, refused in every phase (including \`npm run release -- --publish\`); publishing must be done by the user in an external terminal. Use \`node scripts/release.mjs --dry-run\` for previews (agents may only run \`--dry-run\`).`,
+        ), []);
+      }
+      // 第 1 类：真实版本 bump（v1.6.6 / REQ-084）—— agent 只能 `--dry-run` 预演。
+      // node 与 `npm run release -- --bump …` 两载体同拒（`release-bump` / `shell-release-bump`）。
+      if (classification.kind === 'release-bump') {
+        return denyDecidable('shell-release-bump', t(
+          `OpenFeel 写入门禁：禁止用 shell 执行版本 bump（${classification.detail}）。版本 bump 只能由人在外部终端执行；agent 只能 \`node scripts/release.mjs --dry-run\` 预演。`,
+          `OpenFeel write guard: version bumps are not allowed from the shell (${classification.detail}). Version bumps can only be run by a human in an external terminal; agents may only run \`node scripts/release.mjs --dry-run\` to preview.`,
         ), []);
       }
       // 第 1 类：shell 跑 openfeel 写子命令

@@ -806,7 +806,7 @@ describe('REQ-074 A74.2 — --bump：版本起点 / 本批次清单 / 确认门'
     expect(versionSnapshot(cwd)).toBe(before);
   });
 
-  it('距上次发布 < 24h 再发 patch：warn + 缺 --confirm-twice → exit 1 零写盘', () => {
+  it('距上次发布 < 24h 再发 patch → warn + exit 1 零写盘（--confirm-twice 也已废弃）', () => {
     const cwd = makeBumpProject({ lastReleaseAt: '2026-11-26T16:00:00.000Z' });
     const before = versionSnapshot(cwd);
     const { runner } = makeRunner();
@@ -817,22 +817,41 @@ describe('REQ-074 A74.2 — --bump：版本起点 / 本批次清单 / 确认门'
     expect(result.exitCode).toBe(1);
     expect(result.batch?.warn).toContain('< 24h');
     expect(output).toContain('--confirm-twice');
+    expect(output).toContain('硬拒');
     expect(versionSnapshot(cwd)).toBe(before);
   });
 
-  it('距上次发布 < 24h + --confirm-twice → 放行并写 1.6.5', () => {
+  it('v1.6.6 / REQ-084：距上次发布 < 24h + --confirm-twice → 仍 exit 1 零写盘（旗标已废弃、不能绕过）', () => {
     const cwd = makeBumpProject({ lastReleaseAt: '2026-11-26T16:00:00.000Z' });
+    const before = versionSnapshot(cwd);
     const { runner } = makeRunner();
-    const { result } = runBump(
+    const { result, output } = runBump(
       cwd,
       ['--bump', 'patch', '--confirm', '--confirm-twice', '--skip-build'],
       runner,
       { nowMs: () => Date.parse('2026-11-26T17:00:00.000Z') },
     );
 
+    expect(result.exitCode).toBe(1);
+    expect(result.bump?.written).toBe(false);
+    expect(output).toContain('硬拒');
+    expect(output).toContain('--confirm-twice 已废弃');
+    expect(versionSnapshot(cwd)).toBe(before);
+  });
+
+  it('v1.6.6 / REQ-084：距上次发布 < 24h 的 --dry-run 预演仍 exit 0 零写盘（硬门只拦真实 bump）', () => {
+    const cwd = makeBumpProject({ lastReleaseAt: '2026-11-26T16:00:00.000Z' });
+    const before = versionSnapshot(cwd);
+    const { runner } = makeRunner();
+    const { result, output } = runBump(cwd, ['--bump', 'patch', '--dry-run', '--skip-build'], runner, {
+      nowMs: () => Date.parse('2026-11-26T17:00:00.000Z'),
+    });
+
     expect(result.exitCode).toBe(0);
-    expect(result.bump?.written).toBe(true);
-    expect(JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).version).toBe('1.6.5');
+    expect(result.bump?.written).toBe(false);
+    expect(result.batch?.warn).toContain('< 24h');
+    expect(output).toContain('--dry-run');
+    expect(versionSnapshot(cwd)).toBe(before);
   });
 
   it('基线过期（目标低于当前版本）→ exit 1 并指出基线过期', () => {

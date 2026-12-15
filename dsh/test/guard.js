@@ -3472,37 +3472,87 @@ check('A79.3：`node <脚本> --check` 与不带 `--check` 同结论（--check �
   assert.equal(withCheck.kind, withoutCheck.kind);
 });
 
-check('A79.5：`--bump <kind>` 白名单（值感知 + 先查 publish 集合 + 需 --dry-run/--confirm + realpath）', () => {
+check('A79.5 / A84.1：`--bump` 白名单只放行 --dry-run 预演；真实 bump 一律 release-bump 硬拒', () => {
   const cwd = releaseFixture('a79-release-bump');
-  const allowed = [
-    '--bump patch --confirm',
-    '--bump minor --reason 新增用户可见能力 --confirm',
+  const bumpDenyMessage = '版本 bump 只能由人在外部终端执行；agent 只能 `node scripts/release.mjs --dry-run` 预演';
+  const allowedDryRun = [
     '--bump=major --dry-run --skip-build --json',
-    '--bump patch --confirm --confirm-twice',
+    '--bump patch --dry-run --skip-build --json',
+    '--dry-run --bump patch',
+    '--bump minor --reason 新增用户可见能力 --dry-run',
   ];
-  for (const argv of allowed) {
+  for (const argv of allowedDryRun) {
     assert.equal(projectOnly(shellExec('bash', cwd, `node scripts/release.mjs ${argv}`)), undefined, argv);
     const row = readAudit(cwd).at(-1);
     assert.equal(row.event, 'guard_shell_unresolved', argv);
     assert.equal(row.kind, 'undecidable', argv);
     assert.equal(row.detail?.reason, 'release-bump-allowlisted', argv);
   }
-  // 拿不到 bump reason 的负例：缺 --confirm/--dry-run、非法 kind、未知参数、裸 --bump
-  const denied = [
+  // 真实 bump（带 --confirm，或缺 --dry-run）：node 载体一律 deny release-bump
+  const realBumps = [
+    '--bump patch --confirm',
+    '--bump minor --reason 新增用户可见能力 --confirm',
+    '--bump=major --confirm',
+    '--bump patch --confirm --confirm-twice',
     '--bump patch',
-    '--bump 2.0.0 --confirm',
     '--bump',
+    '--bump 2.0.0 --confirm',
     '--bump patch --with-market --confirm',
+    '--bump patch --dry-run --confirm',
   ];
-  for (const argv of denied) {
-    assert.equal(typeof projectOnly(shellExec('bash', cwd, `node scripts/release.mjs ${argv}`)), 'string', argv);
+  for (const argv of realBumps) {
+    const message = projectOnly(shellExec('bash', cwd, `node scripts/release.mjs ${argv}`));
+    assert.equal(typeof message, 'string', argv);
+    assert.ok(message.includes(bumpDenyMessage), `${argv} 文案缺「${bumpDenyMessage}」：${message}`);
     const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_deny', argv);
+    assert.equal(row.decision, 'deny', argv);
+    assert.equal(row.kind, 'release-bump', argv);
+    assert.equal(row.reason, 'shell-release-bump', argv);
     assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', argv);
     assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', argv);
   }
-  // strict 下白名单不降档：第 4 类照样拒（与 A72.1 同一语义）
+  // strict 下白名单不降档：第 4 类 dry-run 照样拒（与 A72.1 同一语义）
   const strict = guardWithShellGate('strict');
-  assert.equal(typeof strict(shellExec('bash', cwd, 'node scripts/release.mjs --bump patch --confirm')), 'string');
+  assert.equal(typeof strict(shellExec('bash', cwd, 'node scripts/release.mjs --bump patch --dry-run')), 'string');
+});
+
+check('A84.2：`npm run release -- --bump … --confirm` 同拒（class4 盲放堵死）；`--dry-run` 形式仍放行', () => {
+  const cwd = releaseFixture('a84-npm-release-bump');
+  const bumpDenyMessage = '版本 bump 只能由人在外部终端执行；agent 只能 `node scripts/release.mjs --dry-run` 预演';
+  const denied = [
+    'npm run release -- --bump patch --confirm',
+    'npm run release -- --bump patch --confirm --confirm-twice',
+    'npm run release -- --bump patch',
+    'npm run release -- --dry-run --bump patch --confirm',
+    'npm run release -- --bump=minor --reason x --confirm',
+    'pnpm run release -- --bump minor --reason x --confirm',
+    'npm run release -- --bump patch --confirm 2>&1 | cat',
+  ];
+  for (const command of denied) {
+    const message = projectOnly(shellExec('bash', cwd, command));
+    assert.equal(typeof message, 'string', command);
+    assert.ok(message.includes(bumpDenyMessage), `${command} 文案缺「${bumpDenyMessage}」：${message}`);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_deny', command);
+    assert.equal(row.decision, 'deny', command);
+    assert.equal(row.kind, 'release-bump', command);
+    assert.equal(row.reason, 'shell-release-bump', command);
+    assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', command);
+    assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', command);
+  }
+  const allowed = [
+    'npm run release -- --dry-run --bump patch',
+    'npm run release -- --bump patch --dry-run',
+    'pnpm run release -- --dry-run --bump patch',
+  ];
+  for (const command of allowed) {
+    assert.equal(projectOnly(shellExec('bash', cwd, command)), undefined, command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_shell_unresolved', command);
+    assert.equal(row.decision, 'warn', command);
+    assert.notEqual(row.reason, 'shell-release-bump', command);
+  }
 });
 
 check('A79.4+：`--publish` 等发布参数**与相位无关**地拒绝（exec_running 下同样拒，npm run 形式同罪）', () => {

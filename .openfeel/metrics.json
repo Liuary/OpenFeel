@@ -32,33 +32,33 @@
     },
     "openfeel-archiver": {
       "agentName": "openfeel-archiver",
-      "totalRuns": 68,
-      "successfulRuns": 68,
+      "totalRuns": 69,
+      "successfulRuns": 69,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 8153360,
-      "avgDurationMs": 119902,
-      "durationSamples": 68
+      "totalDurationMs": 8162480,
+      "avgDurationMs": 118297,
+      "durationSamples": 69
     },
     "openfeel-planner": {
       "agentName": "openfeel-planner",
-      "totalRuns": 155,
-      "successfulRuns": 155,
+      "totalRuns": 156,
+      "successfulRuns": 156,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 266389989,
-      "avgDurationMs": 1718645,
-      "durationSamples": 155
+      "totalDurationMs": 266841887,
+      "avgDurationMs": 1710525,
+      "durationSamples": 156
     },
     "openfeel-schemer": {
       "agentName": "openfeel-schemer",
-      "totalRuns": 41,
-      "successfulRuns": 41,
+      "totalRuns": 42,
+      "successfulRuns": 42,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 15288308,
-      "avgDurationMs": 372886,
-      "durationSamples": 41
+      "totalDurationMs": 15288324,
+      "avgDurationMs": 364008,
+      "durationSamples": 42
     }
   }
 }

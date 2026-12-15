@@ -1,28 +1,3 @@
-## [1.6.7] - 2026-12-12
-
-> 归档版本终于有了正规的删除入口：`openfeel archive delete <version>` 把「误归档」从手改 `flow-archive/*.json` + 手修 `meta.archived_versions` 的暗操作，变成一条带四类硬拒绝、破坏性确认与预演的命令；并顺手用它清掉了历史误归档的幽灵版本 `v1.7.0`。
-> 需求 REQ-078（阶段 v1.6.7-stage-140，**单需求批次**）。
-
-### Added
-- [stage-140] **`openfeel archive delete <version>`（REQ-078 / f8f792aa）**：删除误归档的版本分片并收敛索引 —— `src/core/flow-archive/archive-delete.ts` 新增判定与内存态删除，`archive-ops.ts` 抽出与 `flow archive` 共用的路径单点（`resolveArchivePaths`）、同归档锁 `flow-archive`、同 `save()` 原子写 + `.bak`；写序固定为 `raiseRequirementSeqFloor`（归档过的需求 ID 不复用）→ `removeArchivedVersion`（纯内存）→ `appendLog({action:'archive_delete'})` → `save()` → 归档锁内 `unlink` 分片，**先索引后分片**；删分片失败 → `ARCHIVE_WRITE_FAILED`/internal/3，此时索引已收敛，重跑幂等收尾。
-- [stage-140] **四类硬拒绝 + 一条软门（REQ-078 / f8f792aa）**：`ARCHIVE_NOT_FOUND`（分片不存在**或不可解析**）→ `ARCHIVE_STAGE_ACTIVE`（该版本仍在活跃 `flow.json`）→ `ARCHIVE_STAGE_UNFINISHED`（分片内非 done 阶段）→ `ARCHIVE_BLOCKING_REVIEW`（分片内 blocking open REV），判定顺序固定、一律 exit 1 **零写盘**；软门 `requirements_present` 不占错误码（分片含已归档需求时缺省拒绝并报需求数，`--force` 才连需求数据一起删）。错误码表 22 → **26 行**（`CLI_ERROR_TABLE` 与 `src/core/errors.ts` 逐一对应）。
-- [stage-140] **破坏性确认 `--confirm <version>`（REQ-078 / f8f792aa）**：必须原样复述目标版本号，**不是布尔开关**；缺失或不符 → `INVALID_ARGUMENT`/1 且零写盘。`--dry-run` 免确认且跑全部判定（输出 `removed:false`，无 `reason` 即「可删」），`--force` 只放行软门。Commander 14 下选项写在 `delete` 前后行为一致（命令层合并父子 opts）。
-- [stage-140] **`archive delete --json`（REQ-078 / f8f792aa）**：出口 **#54**，成功 / 预演 4 键固定序 `schemaVersion,version,removed,path`；拒绝时末位追加 `reason` 并 exit 1。JSON 契约计数 53/54 → **54/55**（54 个成功出口 / 55 个注册 `--json` 选项）。
-- [stage-140] **`feel_archive action=delete`（REQ-078 / f8f792aa）**：DSH 适配器只扩 action 枚举与参数透传（复用 `version` / `dry_run` / `force` / `confirm`），**工具数仍 15**；`dsh/test/contract.js` 增断言。**需重启宿主**才出现在工具面。
-
-### Changed
-- [stage-140] **幽灵版本 `v1.7.0` 清理（fd44148c）**：用同一功能删除 `fd44148c` 之前误归档的 `v1.7.0` 分片（`.openfeel/flow-archive/v1.7.0.json`）并清理 `meta.archived_versions` 的 54 项索引 —— 这是 `archive delete` 的**首个真实使用场景**，也验证了「索引与分片同事务收敛」在真实数据上成立。此前 v1.6.6 发布说明只能写「历史误归档，本次不追溯」，本版起该残留已消除。
-- [stage-140] **`docs/commands.md` 的 JSON 出口标题更新（REQ-078 / f8f792aa）**：`## JSON 出口一览` 标题从停在 `v1.6.5 快照：#52` 的口径改为 `v1.6.7 快照：#54`（正文计数早已跟上，只有标题陈旧）。
-- [stage-140] 两包 lockstep → **1.6.7**（root / dsh / `package-lock.json` 顶层与 `packages[""]` 共 4 个版本字段；`openfeel.requiresCli` 同步抬到 `>=1.6.7`，`test/core/release-metadata.test.ts` 的 lockstep 断言要求）；新建 `docs/releases/v1.6.7.md`；`docs/VERSIONS.md` 补 1.6.7 中英条目。
-
-### Fixed
-- [stage-140] **误归档不再只能手改（REQ-078 / f8f792aa）**：此前 `flow-archive/<version>.json` 受 guard 保护、`meta.archived_versions` 只能靠人改 `flow.json`，误归档版本在工具面没有出口 —— 现在有判定、有预演、有确认、有审计行（`log` 记 `archive_delete`）。
-
-### Notes
-- 验证基线（2026-12-12 实测）：114 个测试文件 / 2835 个用例（`npx vitest run --maxWorkers=4`，exit 0，本批未被 `update.test.ts` 的并行超时 flake 命中）、`openfeel lint i18n` 1384 键（exit 0）。
-- 本批次是 **patch**（1.6.6 → 1.6.7）：新增一个子命令 + 4 个错误码 + 1 个 JSON 出口，无破坏性变更；`--confirm <version>` 是**实际操作**的破坏性门槛，不是版本语义上的破坏性变更。
-- 发布走 CI（push master 后自动 `npm publish` 两个包），**不手动 publish、不打 tag**。
-
 ## [1.6.6] - 2026-12-11
 
 > 把「流程税」从名义变成机制：`fast` 转移表第一次真正生效（需求级 `workflow_mode` 压过 `status.md`）、收口证据从自由字符串变成可重放的 `{command,exitCode,digest}`、守卫 `undecidable` 默认静默（只对写特征审计），并补上影响面回归选择与独立复核证据保留。

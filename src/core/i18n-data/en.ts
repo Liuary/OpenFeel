@@ -714,6 +714,16 @@ export const archive: I18nDomain = {
   'delete.confirmRequiredTmpl':  { key: 'archive.delete.confirmRequiredTmpl',  zh: '', en: 'Error: deletion is irreversible; repeat the version with --confirm {version} (zero writes)' },
   'delete.confirmMismatchTmpl':  { key: 'archive.delete.confirmMismatchTmpl',  zh: '', en: 'Error: --confirm does not match the target version ({confirm} ≠ {version}); deletion refused (zero writes)' },
   'delete.shardDeleteFailedTmpl': { key: 'archive.delete.shardDeleteFailedTmpl', zh: '', en: 'Error: flow.json index was cleaned, but deleting shard {version} failed ({msg}); re-run the same command to finish (idempotent).' },
+  // archive merge (REQ-087: merge unreleased shards into a target shard)
+  'merge.okTmpl':               { key: 'archive.merge.okTmpl',               zh: '', en: '✓ Merged archive shards: {from} → {into} (stages {stages} / reviews {reviews} / log {log} / requirements {requirements}); source shards removed, index cleaned (flow.json written; previous revision kept as .bak)' },
+  'merge.dryRunTmpl':           { key: 'archive.merge.dryRunTmpl',           zh: '', en: '[dry-run] Would merge archive shards {from} into {into} (merged stages {stages} / reviews {reviews} / log {log} / requirements {requirements}); nothing written' },
+  'merge.intoRequiredTmpl':     { key: 'archive.merge.intoRequiredTmpl',     zh: '', en: 'Error: missing required option --into <version>; usage: openfeel archive merge <from...> --into <version> [--dry-run] (zero writes)' },
+  'merge.sameVersionTmpl':      { key: 'archive.merge.sameVersionTmpl',      zh: '', en: 'Error: cannot merge version {version} into itself (--into {into} is also a source); merge refused (zero writes)' },
+  'merge.notFoundTmpl':         { key: 'archive.merge.notFoundTmpl',         zh: '', en: 'Error: archive shard {version} (role: {role}) does not exist; merge refused (zero writes)' },
+  'merge.corruptTmpl':          { key: 'archive.merge.corruptTmpl',          zh: '', en: 'Error: archive shard {version} (role: {role}) is corrupt or malformed ({issue}); merge refused (zero writes)' },
+  'merge.conflictTmpl':         { key: 'archive.merge.conflictTmpl',         zh: '', en: 'Error: {kind} ID conflict between shard {source} and target {into}: {id}; merge refused (zero writes)' },
+  'merge.writeFailedTmpl':      { key: 'archive.merge.writeFailedTmpl',      zh: '', en: 'Error: flow.json index was converged and the audit log written, but writing target shard {into} failed ({msg}); re-run the same merge command to converge (idempotent; source shards still present)' },
+  'merge.shardDeleteFailedTmpl': { key: 'archive.merge.shardDeleteFailedTmpl', zh: '', en: 'Error: flow.json index was converged and target shard {into} merged, but deleting source shard {version} failed ({msg}); run openfeel archive delete {version} --force --confirm {version} to clean up the leftover shard' },
 };
 
 /* ==================== roadmap ==================== */
@@ -1029,6 +1039,10 @@ export const help: I18nDomain = {
   'archive.delete.force':  { key: 'help.archive.delete.force',  zh: '', en: 'Allow deleting a shard that still holds archived requirements (refused by default with the count; requirement data is deleted with the shard)' },
   'archive.delete.confirm': { key: 'help.archive.delete.confirm', zh: '', en: 'Destructive confirmation: must restate the target version verbatim (e.g. --confirm v1.1.7), not a boolean switch' },
   'archive.delete.json':   { key: 'help.archive.delete.json',   zh: '', en: 'Output { schemaVersion, version, removed, path } as JSON (on refusal the trailing key reason is appended)' },
+  'archive.merge':         { key: 'help.archive.merge',         zh: '', en: 'Merge one or more archived version shards into a target shard (merges stages / requirements / reviews / log, updates the index and deletes merged shards; zero writes on refusal)' },
+  'archive.merge.into':    { key: 'help.archive.merge.into',    zh: '', en: 'Target archived version (e.g. v1.6.6; leading v may be omitted); required' },
+  'archive.merge.dryRun':  { key: 'help.archive.merge.dryRun',  zh: '', en: 'Preview only (refusals still apply; zero writes)' },
+  'archive.merge.json':    { key: 'help.archive.merge.json',    zh: '', en: 'Output { schemaVersion, into, from, dryRun, counts, removed } as JSON' },
 
   'roadmap':               { key: 'help.roadmap',               zh: '', en: 'Roadmap management' },
   'roadmap.create':        { key: 'help.roadmap.create',        zh: '', en: 'Create roadmap (version number like 1.0, 2.0)' },

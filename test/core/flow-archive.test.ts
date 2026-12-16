@@ -31,8 +31,13 @@ import {
   maxRequirementSeq,
   deleteArchiveFile,
   removeArchivedVersion,
+  readArchiveShardStrict,
 } from '../../src/core/flow-archive/archive-ops.js';
 import { evaluateArchiveDelete } from '../../src/core/flow-archive/archive-delete.js';
+import {
+  validateArchiveShardShape,
+  mergeArchiveShards,
+} from '../../src/core/flow-archive/archive-merge.js';
 import {
   ARCHIVE_SCHEMA_VERSION,
   type ArchiveFile,
@@ -1147,5 +1152,263 @@ describe('evaluateArchiveDelete（判定顺序与五分支）', () => {
     const data = makeData();
     const file = makeArchiveFile(version, { stages: { 'v1.1.7-stage-73': makeStage('done') } });
     expect(evaluateArchiveDelete(data, file, version)).toEqual({ reason: null, requirements: 0 });
+  });
+});
+
+// ═══════════════════════════════════════════════
+// REQ-087：archive merge 纯函数与严格读原语
+// ═══════════════════════════════════════════════
+
+describe('validateArchiveShardShape（REQ-087）', () => {
+  const version = 'v1.0.0';
+
+  it('合法分片 → ok 且返回原对象（不注入 counts / archived_at）', () => {
+    const parsed = { version, stages: {}, reviews: [], log: [] };
+    const res = validateArchiveShardShape(version, parsed);
+    expect(res).toEqual({ ok: true, file: parsed });
+    if (res.ok) {
+      expect('counts' in res.file).toBe(false);
+      expect('archived_at' in res.file).toBe(false);
+    }
+  });
+
+  it('null / 数组 / 字符串 / 数字 → not-object', () => {
+    for (const bad of [null, [], ['x'], 'x', 42]) {
+      expect(validateArchiveShardShape(version, bad)).toEqual({ ok: false, issue: 'not-object' });
+    }
+  });
+
+  it('version 字段不符 → version-mismatch', () => {
+    const parsed = { version: 'v9.9.9', stages: {}, reviews: [], log: [] };
+    expect(validateArchiveShardShape(version, parsed)).toEqual({ ok: false, issue: 'version-mismatch' });
+    expect(validateArchiveShardShape(version, { stages: {}, reviews: [], log: [] })).toEqual({
+      ok: false,
+      issue: 'version-mismatch',
+    });
+  });
+
+  it('stages 非普通对象（数组 / null）→ shape', () => {
+    expect(validateArchiveShardShape(version, { version, stages: [], reviews: [], log: [] })).toEqual({
+      ok: false,
+      issue: 'shape',
+    });
+    expect(validateArchiveShardShape(version, { version, stages: null, reviews: [], log: [] })).toEqual({
+      ok: false,
+      issue: 'shape',
+    });
+  });
+
+  it('reviews / log 非数组、requirements 非数组 → shape；requirements 缺省合法', () => {
+    expect(validateArchiveShardShape(version, { version, stages: {}, reviews: {}, log: [] })).toEqual({
+      ok: false,
+      issue: 'shape',
+    });
+    expect(validateArchiveShardShape(version, { version, stages: {}, reviews: [], log: {} })).toEqual({
+      ok: false,
+      issue: 'shape',
+    });
+    expect(
+      validateArchiveShardShape(version, { version, stages: {}, reviews: [], log: [], requirements: {} }),
+    ).toEqual({ ok: false, issue: 'shape' });
+    expect(validateArchiveShardShape(version, { version, stages: {}, reviews: [], log: [] }).ok).toBe(true);
+  });
+});
+
+describe('mergeArchiveShards（REQ-087）', () => {
+  const target = makeArchiveFile('v1.6.6', {
+    archived_at: '2026-12-01T00:00:00.000Z',
+    stages: { 'v1.6.6-stage-139': makeStage('done') },
+    reviews: [],
+    log: [makeLog('v1.6.6-stage-139')],
+    requirements: [makeReq('REQ-075', 'done', { target_version: 'v1.6.6' })],
+    counts: { stages: 1, reviews: 0, log: 1, requirements: 1 },
+  });
+  const src77 = makeArchiveFile('v1.6.7', {
+    stages: { 'v1.6.7-stage-140': makeStage('done') },
+    reviews: [makeReview('v1.6.7-stage-140.op-001')],
+    log: [makeLog('v1.6.7-stage-140')],
+    requirements: [makeReq('REQ-078', 'done', { target_version: 'v1.6.7' })],
+    counts: { stages: 1, reviews: 1, log: 1, requirements: 1 },
+  });
+  const src78 = makeArchiveFile('v1.6.8', {
+    stages: { 'v1.6.8-stage-141': makeStage('done') },
+    reviews: [],
+    log: [makeLog('v1.6.8-stage-141')],
+    requirements: [
+      makeReq('REQ-079', 'done', { target_version: 'v1.6.8' }),
+      makeReq('REQ-080', 'done', { target_version: 'v1.6.8' }),
+    ],
+    counts: { stages: 1, reviews: 0, log: 1, requirements: 2 },
+  });
+  const src79 = makeArchiveFile('v1.6.9', {
+    stages: { 'v1.6.9-stage-142': makeStage('done') },
+    reviews: [],
+    log: [makeLog('v1.6.9-stage-142')],
+    requirements: [makeReq('REQ-081', 'done', { target_version: 'v1.6.9' })],
+    counts: { stages: 1, reviews: 0, log: 1, requirements: 1 },
+  });
+
+  it('合并 stages/requirements/reviews/log 保序、counts 重算、added 求和、输入不变', () => {
+    const sources = [
+      { version: 'v1.6.7', file: src77 },
+      { version: 'v1.6.8', file: src78 },
+      { version: 'v1.6.9', file: src79 },
+    ];
+    const snapshot = JSON.stringify({ target, sources });
+    const res = mergeArchiveShards({ into: 'v1.6.6', target, sources });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(Object.keys(res.file.stages)).toEqual([
+      'v1.6.6-stage-139', 'v1.6.7-stage-140', 'v1.6.8-stage-141', 'v1.6.9-stage-142',
+    ]);
+    expect(res.file.stages['v1.6.7-stage-140']).toEqual(src77.stages['v1.6.7-stage-140']);
+    expect(res.file.requirements?.map((r) => r.id)).toEqual([
+      'REQ-075', 'REQ-078', 'REQ-079', 'REQ-080', 'REQ-081',
+    ]);
+    // 需求 target_version 原样保留，不改写为 into
+    expect(res.file.requirements?.[1].target_version).toBe('v1.6.7');
+    expect(res.file.reviews.map((r) => r.id)).toEqual(src77.reviews.map((r) => r.id));
+    expect(res.file.log.length).toBe(4);
+    expect(res.file.version).toBe('v1.6.6');
+    expect(res.file.archived_at).toBe('2026-12-01T00:00:00.000Z');
+    expect(res.file.requirements).toBeInstanceOf(Array);
+    expect(res.counts).toEqual({ stages: 4, reviews: 1, log: 4, requirements: 5 });
+    expect(Object.keys(res.counts)).toEqual(['stages', 'reviews', 'log', 'requirements']);
+    expect(res.added).toEqual({ stages: 3, reviews: 1, log: 3, requirements: 4 });
+    // 不修改入参
+    expect(JSON.stringify({ target, sources })).toBe(snapshot);
+  });
+
+  it('requirements 缺省按空数组参与；目标顶层未知键保留；archived_at 缺失时回退', () => {
+    const noReqTarget = {
+      ...makeArchiveFile('v1.0.0', {
+        archived_at: '',
+        stages: { 'v1.0.0-stage-01': makeStage('done') },
+      }),
+      keepMe: { nested: true },
+    } as ArchiveFile;
+    delete (noReqTarget as { requirements?: unknown }).requirements;
+    const src = makeArchiveFile('v1.0.1', {
+      stages: { 'v1.0.1-stage-01': makeStage('done') },
+    });
+    delete (src as { requirements?: unknown }).requirements;
+    const res = mergeArchiveShards({
+      into: 'v1.0.0',
+      target: noReqTarget,
+      sources: [{ version: 'v1.0.1', file: src }],
+      now: '2026-12-31T00:00:00.000Z',
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.file.requirements).toEqual([]);
+    expect((res.file as unknown as { keepMe?: unknown }).keepMe).toEqual({ nested: true });
+    expect(res.file.archived_at).toBe('2026-12-31T00:00:00.000Z');
+    expect(res.counts).toEqual({ stages: 2, reviews: 0, log: 0, requirements: 0 });
+  });
+
+  it('目标与源 stage ID 冲突 → ok:false + conflict 字段', () => {
+    const dup = makeArchiveFile('v1.1.0', {
+      stages: { 'v1.6.6-stage-139': makeStage('done') },
+    });
+    const res = mergeArchiveShards({
+      into: 'v1.6.6', target, sources: [{ version: 'v1.1.0', file: dup }],
+    });
+    expect(res).toEqual({
+      ok: false,
+      conflict: { kind: 'stage', id: 'v1.6.6-stage-139', source: 'v1.1.0', into: 'v1.6.6' },
+    });
+  });
+
+  it('requirement 冲突 / review 冲突 / 两个源分片之间冲突', () => {
+    const reqDup = makeArchiveFile('v1.1.0', {
+      requirements: [makeReq('REQ-075', 'done')],
+    });
+    expect(mergeArchiveShards({
+      into: 'v1.6.6', target, sources: [{ version: 'v1.1.0', file: reqDup }],
+    })).toEqual({
+      ok: false,
+      conflict: { kind: 'requirement', id: 'REQ-075', source: 'v1.1.0', into: 'v1.6.6' },
+    });
+
+    const sharedReview = makeReview('v1.6.6-stage-139.op-001');
+    const targetWithReview = makeArchiveFile('v1.6.6', {
+      stages: { 'v1.6.6-stage-139': makeStage('done') },
+      reviews: [sharedReview],
+    });
+    const reviewDup = makeArchiveFile('v1.1.0', { reviews: [sharedReview] });
+    expect(mergeArchiveShards({
+      into: 'v1.6.6', target: targetWithReview, sources: [{ version: 'v1.1.0', file: reviewDup }],
+    })).toEqual({
+      ok: false,
+      conflict: { kind: 'review', id: sharedReview.id, source: 'v1.1.0', into: 'v1.6.6' },
+    });
+
+    // 两个源分片之间冲突：冲突源 = 第二个源分片
+    const srcA = makeArchiveFile('v1.2.0', {
+      stages: { 'v1.2.0-stage-01': makeStage('done') },
+    });
+    const srcB = makeArchiveFile('v1.2.1', {
+      stages: { 'v1.2.0-stage-01': makeStage('done') },
+    });
+    expect(mergeArchiveShards({
+      into: 'v1.0.0',
+      target: makeArchiveFile('v1.0.0'),
+      sources: [
+        { version: 'v1.2.0', file: srcA },
+        { version: 'v1.2.1', file: srcB },
+      ],
+    })).toEqual({
+      ok: false,
+      conflict: { kind: 'stage', id: 'v1.2.0-stage-01', source: 'v1.2.1', into: 'v1.0.0' },
+    });
+  });
+
+  it('冲突检测顺序：同一源分片 stage 先于 requirement / review', () => {
+    const dup = makeArchiveFile('v1.3.0', {
+      stages: { 'v1.6.6-stage-139': makeStage('done') },
+      requirements: [makeReq('REQ-075', 'done')],
+      reviews: [makeReview('v1.6.6-stage-139.op-001')],
+    });
+    const res = mergeArchiveShards({ into: 'v1.6.6', target, sources: [{ version: 'v1.3.0', file: dup }] });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.conflict.kind).toBe('stage');
+  });
+});
+
+describe('readArchiveShardStrict（REQ-087）', () => {
+  const version = 'v1.1.7';
+
+  it('缺失 / 非法版本 → missing', () => {
+    expect(readArchiveShardStrict(tmpDir, version)).toEqual({ status: 'missing' });
+    expect(readArchiveShardStrict(tmpDir, '../v1.1.7')).toEqual({ status: 'missing' });
+  });
+
+  it('损坏 JSON / 非对象 / version 不符 / 结构非法 → corrupt', () => {
+    mkdirSync(getArchiveDir(tmpDir), { recursive: true });
+    const writeRaw = (content: string): void => {
+      writeFileSync(getArchiveFilePath(tmpDir, version), content, 'utf-8');
+    };
+    writeRaw('{ not json');
+    expect(readArchiveShardStrict(tmpDir, version)).toEqual({ status: 'corrupt', issue: 'parse' });
+    writeRaw(JSON.stringify([]));
+    expect(readArchiveShardStrict(tmpDir, version)).toEqual({ status: 'corrupt', issue: 'not-object' });
+    writeRaw(JSON.stringify({ version: 'v9.9.9', stages: {}, reviews: [], log: [] }));
+    expect(readArchiveShardStrict(tmpDir, version)).toEqual({ status: 'corrupt', issue: 'version-mismatch' });
+    writeRaw(JSON.stringify({ version, stages: [], reviews: [], log: [] }));
+    expect(readArchiveShardStrict(tmpDir, version)).toEqual({ status: 'corrupt', issue: 'shape' });
+  });
+
+  it('合法 → ok 且不注入 counts（与宽容读区分）', () => {
+    mkdirSync(getArchiveDir(tmpDir), { recursive: true });
+    const raw = { version, stages: {}, reviews: [], log: [] };
+    writeFileSync(getArchiveFilePath(tmpDir, version), JSON.stringify(raw), 'utf-8');
+    const res = readArchiveShardStrict(tmpDir, version);
+    expect(res).toEqual({ status: 'ok', file: raw });
+    if (res.status === 'ok') {
+      expect('counts' in res.file).toBe(false);
+    }
+    // 既有宽容读仍会回填 counts（行为零改）
+    expect(readArchiveFile(tmpDir, version)?.counts).toEqual({ stages: 0, reviews: 0, log: 0 });
   });
 });

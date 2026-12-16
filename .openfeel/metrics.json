@@ -2,33 +2,33 @@
   "agents": {
     "openfeel-executor": {
       "agentName": "openfeel-executor",
-      "totalRuns": 87,
-      "successfulRuns": 87,
+      "totalRuns": 88,
+      "successfulRuns": 88,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 751145267,
-      "avgDurationMs": 8633854,
-      "durationSamples": 87
+      "totalDurationMs": 921472980,
+      "avgDurationMs": 10471284,
+      "durationSamples": 88
     },
     "openfeel-reviewer": {
       "agentName": "openfeel-reviewer",
-      "totalRuns": 98,
-      "successfulRuns": 98,
+      "totalRuns": 99,
+      "successfulRuns": 99,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 16649199,
-      "avgDurationMs": 169890,
-      "durationSamples": 98
+      "totalDurationMs": 16725897,
+      "avgDurationMs": 168948,
+      "durationSamples": 99
     },
     "openfeel-feel-tester": {
       "agentName": "openfeel-feel-tester",
-      "totalRuns": 21,
-      "successfulRuns": 21,
+      "totalRuns": 22,
+      "successfulRuns": 22,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 7100537,
-      "avgDurationMs": 338121,
-      "durationSamples": 21
+      "totalDurationMs": 7287748,
+      "avgDurationMs": 331261,
+      "durationSamples": 22
     },
     "openfeel-archiver": {
       "agentName": "openfeel-archiver",

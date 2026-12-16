@@ -7,10 +7,10 @@ import { Command, CommanderError } from 'commander';
 import { registerArchiveCommand } from '../../src/commands/archive.js';
 import { registerFlowCommand } from '../../src/commands/flow.js';
 import { archiveStage } from '../../src/core/archive/merge.js';
-import { FlowManager, type FlowData } from '../../src/core/flow-manager.js';
+import { FlowManager, FlowConcurrentModificationError, type FlowData } from '../../src/core/flow-manager.js';
 import { t } from '../../src/core/i18n.js';
 import { setJsonMode, resetJsonModeForTest } from '../../src/commands/shared/json-output.js';
-import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -1134,6 +1134,539 @@ describe('archive delete（v1.6.7 / REQ-078）', () => {
       ['help.archive.delete.force', {}],
       ['help.archive.delete.confirm', {}],
       ['help.archive.delete.json', {}],
+    ] as Array<[string, Record<string, string>]>) {
+      expect(/[\u4e00-\u9fff]/.test(t(key, 'en', vars))).toBe(false);
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+// REQ-087：archive merge（未发布分片并入目标分片）
+// ═══════════════════════════════════════════════════════════════
+
+describe('archive merge（REQ-087）', () => {
+  let tmpDir: string;
+  let program: Command;
+  let logMock: ReturnType<typeof vi.fn>;
+  let errorMock: ReturnType<typeof vi.fn>;
+  let cwdMock: ReturnType<typeof vi.fn>;
+  let exitMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'openfeel-cmd-archive-merge-'));
+    mockHome.dir = tmpDir;
+    logMock = vi.spyOn(console, 'log').mockImplementation(() => {});
+    errorMock = vi.spyOn(console, 'error').mockImplementation(() => {});
+    cwdMock = vi.spyOn(process, 'cwd').mockReturnValue(tmpDir);
+    exitMock = vi.spyOn(process, 'exit').mockImplementation((() => {}) as never);
+    process.exitCode = 0;
+    program = new Command();
+    program.exitOverride();
+    registerArchiveCommand(program);
+  });
+
+  afterEach(() => {
+    resetJsonModeForTest();
+    rmSync(tmpDir, { recursive: true, force: true });
+    mockHome.dir = '';
+    logMock.mockRestore();
+    errorMock.mockRestore();
+    cwdMock.mockRestore();
+    exitMock.mockRestore();
+    process.exitCode = 0;
+  });
+
+  async function safeParse(args: string[]): Promise<void> {
+    try {
+      await program.parseAsync(args, { from: 'user' });
+    } catch (err) {
+      if (!(err instanceof CommanderError)) {
+        throw err;
+      }
+    }
+  }
+
+  const flowPath = (): string => join(tmpDir, '.openfeel', 'flow.json');
+  const shardPath = (v: string): string => join(tmpDir, '.openfeel', 'flow-archive', `${v}.json`);
+  const sha256Of = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+  function mkStage(name: string, phase: string): Record<string, unknown> {
+    return { name, phase, status: 'done', deps: [], ops: {} };
+  }
+
+  function mkReq(id: string): Record<string, unknown> {
+    return {
+      id, title: `需求 ${id}`, status: 'done', target_version: 'v1.6.6',
+      created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z',
+    };
+  }
+
+  /** 初始化项目 + 写入任意分片夹具（默认单 done 阶段 / 无需求 / 无审查 / 无日志） */
+  function setupMerge(
+    shards: Array<{ version: string; file?: Partial<ArchiveFile> }>,
+    archived: string[],
+    stages: Record<string, unknown> = {},
+  ): void {
+    FlowManager.initFlow(tmpDir);
+    const mgr = new FlowManager(tmpDir);
+    mgr.setData({
+      meta: {
+        version: '1.0', project: 'MergeTest', updated: new Date().toISOString(),
+        archived_versions: archived,
+      } as FlowData['meta'],
+      pipeline: { phase: 'plan_pending', current: { stage: '', op: '' }, retry: 0 },
+      stages,
+      reviews: [],
+      requirements: [],
+      log: [],
+    } as unknown as FlowData);
+    mgr.save();
+    for (const { version, file } of shards) {
+      writeArchiveFile(tmpDir, {
+        schemaVersion: 1,
+        version,
+        archived_at: '2026-12-01T00:00:00.000Z',
+        stages: { [`${version}-stage-01`]: mkStage(`${version}-stage-01`, 'done') },
+        reviews: [],
+        log: [],
+        counts: { stages: 1, reviews: 0, log: 0 },
+        ...file,
+      } as ArchiveFile);
+    }
+  }
+
+  /** 标准三源夹具：v1.0.0 ← v1.0.1 / v1.0.2 */
+  function setupStandard(): void {
+    setupMerge(
+      [
+        {
+          version: 'v1.0.0',
+          file: {
+            stages: { 'v1.0.0-stage-01': mkStage('v1.0.0-stage-01', 'done') },
+            requirements: [mkReq('REQ-001')],
+            log: [{ time: '', agent: 'test', action: 'a', detail: {} }],
+            counts: { stages: 1, reviews: 0, log: 1, requirements: 1 },
+          },
+        },
+        {
+          version: 'v1.0.1',
+          file: {
+            stages: { 'v1.0.1-stage-01': mkStage('v1.0.1-stage-01', 'done') },
+            requirements: [mkReq('REQ-002')],
+            log: [{ time: '', agent: 'test', action: 'b', detail: {} }],
+            counts: { stages: 1, reviews: 0, log: 1, requirements: 1 },
+          },
+        },
+        {
+          version: 'v1.0.2',
+          file: {
+            stages: { 'v1.0.2-stage-01': mkStage('v1.0.2-stage-01', 'done') },
+            log: [{ time: '', agent: 'test', action: 'c', detail: {} }],
+            counts: { stages: 1, reviews: 0, log: 1 },
+          },
+        },
+      ],
+      ['v1.0.0', 'v1.0.1', 'v1.0.2'],
+    );
+  }
+
+  /** 最近一份 stdout JSON */
+  function lastDoc(): Record<string, unknown> {
+    return JSON.parse(logMock.mock.calls[logMock.mock.calls.length - 1][0] as string) as Record<string, unknown>;
+  }
+
+  /** 全部 flow.json + 分片哈希快照（零写盘取证） */
+  function allHashes(): Record<string, string> {
+    const hashes: Record<string, string> = { flow: sha256Of(flowPath()) };
+    for (const v of ['v1.0.0', 'v1.0.1', 'v1.0.2']) {
+      if (existsSync(shardPath(v))) hashes[v] = sha256Of(shardPath(v));
+    }
+    return hashes;
+  }
+
+  it('① 缺 <from> → CommanderError；缺 --into → INVALID_ARGUMENT + exit 1 + 零写盘', async () => {
+    await expect(program.parseAsync(['archive', 'merge'], { from: 'user' })).rejects.toBeInstanceOf(CommanderError);
+
+    setupStandard();
+    const before = allHashes();
+    setJsonMode(true);
+    await safeParse(['archive', 'merge', 'v1.0.1', '--json']);
+    resetJsonModeForTest();
+    expect(process.exitCode).toBe(1);
+    const payload = lastDoc();
+    expect(Object.keys(payload)).toEqual(['schemaVersion', 'error']);
+    expect(payload.error).toMatchObject({
+      code: 'INVALID_ARGUMENT', kind: 'refusal', detail: { field: 'into' },
+    });
+    expect(allHashes()).toEqual(before);
+  });
+
+  it('② 非法版本（into / from 各测）与 from==into → INVALID_ARGUMENT + 零写盘', async () => {
+    setupStandard();
+    const before = allHashes();
+    for (const bad of ['../evil', 'vv1.2.3', 'not-a-version']) {
+      logMock.mockClear();
+      setJsonMode(true);
+      await safeParse(['archive', 'merge', 'v1.0.1', '--into', bad, '--json']);
+      resetJsonModeForTest();
+      expect(process.exitCode).toBe(1);
+      expect(lastDoc().error).toMatchObject({
+        code: 'INVALID_ARGUMENT', detail: { field: 'into', input: bad },
+      });
+      process.exitCode = 0;
+
+      logMock.mockClear();
+      setJsonMode(true);
+      await safeParse(['archive', 'merge', bad, '--into', 'v1.0.0', '--json']);
+      resetJsonModeForTest();
+      expect(process.exitCode).toBe(1);
+      expect(lastDoc().error).toMatchObject({
+        code: 'INVALID_ARGUMENT', detail: { field: 'from', input: bad },
+      });
+      process.exitCode = 0;
+    }
+    // from==into
+    logMock.mockClear();
+    setJsonMode(true);
+    await safeParse(['archive', 'merge', 'v1.0.0', 'v1.0.1', '--into', 'v1.0.0', '--json']);
+    resetJsonModeForTest();
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().error).toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      detail: { field: 'from', into: 'v1.0.0', version: 'v1.0.0' },
+    });
+    expect(allHashes()).toEqual(before);
+    process.exitCode = 0;
+  });
+
+  it('③ 未初始化 → NO_INIT + exit 1，不写任何文件', async () => {
+    setJsonMode(true);
+    await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v1.0.0', '--json']);
+    resetJsonModeForTest();
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().error).toMatchObject({ code: 'NO_INIT', kind: 'refusal', detail: { into: 'v1.0.0' } });
+    expect(existsSync(flowPath())).toBe(false);
+    process.exitCode = 0;
+  });
+
+  it('④ into 缺失 / from 缺失 → ARCHIVE_NOT_FOUND（带 role）+ 零写盘', async () => {
+    setupStandard();
+    const before = allHashes();
+
+    logMock.mockClear();
+    setJsonMode(true);
+    await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v9.9.9', '--json']);
+    resetJsonModeForTest();
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().error).toMatchObject({
+      code: 'ARCHIVE_NOT_FOUND', detail: { version: 'v9.9.9', role: 'into' },
+    });
+    process.exitCode = 0;
+
+    logMock.mockClear();
+    setJsonMode(true);
+    await safeParse(['archive', 'merge', 'v1.0.1', 'v9.9.8', '--into', 'v1.0.0', '--json']);
+    resetJsonModeForTest();
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().error).toMatchObject({
+      code: 'ARCHIVE_NOT_FOUND', detail: { version: 'v9.9.8', role: 'from' },
+    });
+    expect(allHashes()).toEqual(before);
+    process.exitCode = 0;
+  });
+
+  it('⑤ 分片损坏（坏 JSON / 非对象 / version 不符 / stages 非对象）→ ARCHIVE_SHARD_CORRUPT + 零写盘', async () => {
+    setupStandard();
+    mkdirSync(join(tmpDir, '.openfeel', 'flow-archive'), { recursive: true });
+    const cases: Array<[string, string]> = [
+      ['{ not json', 'parse'],
+      [JSON.stringify([]), 'not-object'],
+      [JSON.stringify({ version: 'v9.9.9', stages: {}, reviews: [], log: [] }), 'version-mismatch'],
+      [JSON.stringify({ version: 'v1.0.1', stages: [], reviews: [], log: [] }), 'shape'],
+    ];
+    for (const [raw, issue] of cases) {
+      writeFileSync(shardPath('v1.0.1'), raw, 'utf-8');
+      const before = allHashes();
+      logMock.mockClear();
+      setJsonMode(true);
+      await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v1.0.0', '--json']);
+      resetJsonModeForTest();
+      expect(process.exitCode).toBe(1);
+      expect(lastDoc().error).toMatchObject({
+        code: 'ARCHIVE_SHARD_CORRUPT',
+        kind: 'refusal',
+        detail: { version: 'v1.0.1', role: 'from', issue },
+      });
+      expect(allHashes()).toEqual(before);
+      process.exitCode = 0;
+    }
+  });
+
+  it('⑥ stage / requirement 冲突 → ARCHIVE_ID_CONFLICT + 零写盘', async () => {
+    setupStandard();
+    // stage 冲突：把 v1.0.1 的阶段改名成目标已占用的 ID
+    writeArchiveFile(tmpDir, {
+      schemaVersion: 1,
+      version: 'v1.0.1',
+      archived_at: '2026-12-01T00:00:00.000Z',
+      stages: { 'v1.0.0-stage-01': mkStage('v1.0.0-stage-01', 'done') },
+      reviews: [],
+      log: [],
+      counts: { stages: 1, reviews: 0, log: 0 },
+    });
+    const beforeStage = allHashes();
+    logMock.mockClear();
+    setJsonMode(true);
+    await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v1.0.0', '--json']);
+    resetJsonModeForTest();
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().error).toMatchObject({
+      code: 'ARCHIVE_ID_CONFLICT',
+      kind: 'refusal',
+      detail: { kind: 'stage', id: 'v1.0.0-stage-01', source: 'v1.0.1', into: 'v1.0.0' },
+    });
+    expect(allHashes()).toEqual(beforeStage);
+    process.exitCode = 0;
+
+    // requirement 冲突
+    writeArchiveFile(tmpDir, {
+      schemaVersion: 1,
+      version: 'v1.0.1',
+      archived_at: '2026-12-01T00:00:00.000Z',
+      stages: { 'v1.0.1-stage-01': mkStage('v1.0.1-stage-01', 'done') },
+      reviews: [],
+      log: [],
+      requirements: [mkReq('REQ-001')],
+      counts: { stages: 1, reviews: 0, log: 0, requirements: 1 },
+    });
+    const beforeReq = allHashes();
+    logMock.mockClear();
+    setJsonMode(true);
+    await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v1.0.0', '--json']);
+    resetJsonModeForTest();
+    expect(process.exitCode).toBe(1);
+    expect(lastDoc().error).toMatchObject({
+      code: 'ARCHIVE_ID_CONFLICT',
+      detail: { kind: 'requirement', id: 'REQ-001', source: 'v1.0.1', into: 'v1.0.0' },
+    });
+    expect(allHashes()).toEqual(beforeReq);
+    process.exitCode = 0;
+  });
+
+  it('⑦ dry-run 成功：6 键固定序、dryRun:true、removed:[]、counts 为合并后预计值；零写盘无日志', async () => {
+    setupStandard();
+    const before = allHashes();
+    const logLenBefore = (JSON.parse(readFileSync(flowPath(), 'utf-8')) as FlowData).log.length;
+
+    await safeParse(['archive', 'merge', 'v1.0.1', 'v1.0.2', '--into', 'v1.0.0', '--dry-run', '--json']);
+
+    expect(process.exitCode).toBe(0);
+    const payload = lastDoc();
+    expect(Object.keys(payload)).toEqual(['schemaVersion', 'into', 'from', 'dryRun', 'counts', 'removed']);
+    expect(payload.into).toBe('v1.0.0');
+    expect(payload.from).toEqual(['v1.0.1', 'v1.0.2']);
+    expect(payload.dryRun).toBe(true);
+    expect(payload.counts).toEqual({ stages: 3, reviews: 0, log: 3, requirements: 2 });
+    expect(payload.removed).toEqual([]);
+    // 零写盘三证：flow.json 与全部分片字节不变、无 archive_merge 日志、meta 未变
+    expect(allHashes()).toEqual(before);
+    const after = JSON.parse(readFileSync(flowPath(), 'utf-8')) as FlowData;
+    expect(after.log.length).toBe(logLenBefore);
+    expect(after.log.some((e) => e.action === 'archive_merge')).toBe(false);
+    expect(after.meta.archived_versions).toEqual(['v1.0.0', 'v1.0.1', 'v1.0.2']);
+  });
+
+  it('⑧ 真实成功：目标含合并内容、源分片删除、索引去 from 保 into、日志末条 archive_merge、.bak 保留旧版', async () => {
+    setupStandard();
+
+    await safeParse(['archive', 'merge', 'v1.0.1', 'v1.0.2', '--into', 'v1.0.0', '--json']);
+
+    expect(process.exitCode).toBe(0);
+    const payload = lastDoc();
+    expect(Object.keys(payload)).toEqual(['schemaVersion', 'into', 'from', 'dryRun', 'counts', 'removed']);
+    expect(payload.into).toBe('v1.0.0');
+    expect(payload.from).toEqual(['v1.0.1', 'v1.0.2']);
+    expect(payload.dryRun).toBe(false);
+    expect(payload.counts).toEqual({ stages: 3, reviews: 0, log: 3, requirements: 2 });
+    expect(payload.removed).toEqual(['v1.0.1', 'v1.0.2']);
+
+    // 源分片已删除
+    expect(existsSync(shardPath('v1.0.1'))).toBe(false);
+    expect(existsSync(shardPath('v1.0.2'))).toBe(false);
+    // 目标分片含合并内容与重算 counts
+    const target = JSON.parse(readFileSync(shardPath('v1.0.0'), 'utf-8')) as ArchiveFile;
+    expect(Object.keys(target.stages)).toEqual(['v1.0.0-stage-01', 'v1.0.1-stage-01', 'v1.0.2-stage-01']);
+    expect(target.requirements?.map((r) => r.id)).toEqual(['REQ-001', 'REQ-002']);
+    expect(target.log.map((e) => e.action)).toEqual(['a', 'b', 'c']);
+    expect(target.counts).toEqual({ stages: 3, reviews: 0, log: 3, requirements: 2 });
+    expect(target.version).toBe('v1.0.0');
+    expect(target.archived_at).toBe('2026-12-01T00:00:00.000Z');
+
+    // 索引：去掉 from、保留 into（保序）
+    const after = JSON.parse(readFileSync(flowPath(), 'utf-8')) as FlowData;
+    expect(after.meta.archived_versions).toEqual(['v1.0.0']);
+    const last = after.log[after.log.length - 1];
+    expect(last.action).toBe('archive_merge');
+    expect(last.detail).toEqual({
+      into: 'v1.0.0',
+      from: ['v1.0.1', 'v1.0.2'],
+      stages: 3,
+      reviews: 0,
+      log: 3,
+      requirements: 2,
+    });
+    // .bak 是合并前的旧版本
+    const bak = JSON.parse(readFileSync(`${flowPath()}.bak`, 'utf-8')) as FlowData;
+    expect(bak.meta.archived_versions).toEqual(['v1.0.0', 'v1.0.1', 'v1.0.2']);
+  });
+
+  it('⑨ from 去重保序：重复给出同一源只处理一次', async () => {
+    setupStandard();
+    await safeParse(['archive', 'merge', '1.0.1', 'v1.0.1', 'v1.0.2', '--into', '1.0.0', '--json']);
+    expect(process.exitCode).toBe(0);
+    const payload = lastDoc();
+    expect(payload.from).toEqual(['v1.0.1', 'v1.0.2']);
+    expect(payload.removed).toEqual(['v1.0.1', 'v1.0.2']);
+    expect(payload.counts).toEqual({ stages: 3, reviews: 0, log: 3, requirements: 2 });
+  });
+
+  it('⑩ 并发冲突（save 抛错）→ exit 2、目标分片未写、源分片仍在', async () => {
+    setupStandard();
+    const targetBefore = readFileSync(shardPath('v1.0.0'), 'utf-8');
+    const saveSpy = vi.spyOn(FlowManager.prototype, 'save').mockImplementationOnce(() => {
+      throw new FlowConcurrentModificationError(1, 2);
+    });
+    setJsonMode(true);
+    try {
+      await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v1.0.0', '--json']);
+    } finally {
+      resetJsonModeForTest();
+      saveSpy.mockRestore();
+    }
+    expect(process.exitCode).toBe(2);
+    expect(lastDoc().error).toMatchObject({
+      code: 'FLOW_CONCURRENT_CONFLICT', kind: 'refusal',
+    });
+    expect(readFileSync(shardPath('v1.0.0'), 'utf-8')).toBe(targetBefore);
+    expect(existsSync(shardPath('v1.0.1'))).toBe(true);
+    const after = JSON.parse(readFileSync(flowPath(), 'utf-8')) as FlowData;
+    expect(after.meta.archived_versions).toEqual(['v1.0.0', 'v1.0.1', 'v1.0.2']);
+    expect(after.log.some((e) => e.action === 'archive_merge')).toBe(false);
+    process.exitCode = 0;
+  });
+
+  it('⑪ 目标写盘失败 → ARCHIVE_WRITE_FAILED / exit 3、索引已收敛、重跑 merge 收敛成功', async () => {
+    setupStandard();
+    const ops = await import('../../src/core/flow-archive/archive-ops.js');
+    const writeSpy = vi.spyOn(ops, 'writeArchiveFile').mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    setJsonMode(true);
+    try {
+      await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v1.0.0', '--json']);
+    } finally {
+      resetJsonModeForTest();
+      writeSpy.mockRestore();
+    }
+    expect(process.exitCode).toBe(3);
+    expect(lastDoc().error).toMatchObject({
+      code: 'ARCHIVE_WRITE_FAILED', kind: 'internal', detail: { into: 'v1.0.0' },
+    });
+    // 索引已收敛、目标仍旧、源分片仍在
+    const mid = JSON.parse(readFileSync(flowPath(), 'utf-8')) as FlowData;
+    expect(mid.meta.archived_versions).toEqual(['v1.0.0', 'v1.0.2']);
+    expect(mid.log[mid.log.length - 1].action).toBe('archive_merge');
+    const targetOld = JSON.parse(readFileSync(shardPath('v1.0.0'), 'utf-8')) as ArchiveFile;
+    expect(Object.keys(targetOld.stages)).toEqual(['v1.0.0-stage-01']);
+    expect(existsSync(shardPath('v1.0.1'))).toBe(true);
+    process.exitCode = 0;
+
+    // 直接重跑同一命令 → 收敛成功
+    logMock.mockClear();
+    await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v1.0.0', '--json']);
+    expect(process.exitCode).toBe(0);
+    const targetNew = JSON.parse(readFileSync(shardPath('v1.0.0'), 'utf-8')) as ArchiveFile;
+    expect(Object.keys(targetNew.stages)).toEqual(['v1.0.0-stage-01', 'v1.0.1-stage-01']);
+    expect(existsSync(shardPath('v1.0.1'))).toBe(false);
+  });
+
+  it('⑫ 删源失败 → ARCHIVE_WRITE_FAILED / exit 3、索引已收敛、目标已合并', async () => {
+    setupStandard();
+    const ops = await import('../../src/core/flow-archive/archive-ops.js');
+    const deleteSpy = vi.spyOn(ops, 'deleteArchiveFile').mockImplementationOnce(() => {
+      throw new Error('permission denied');
+    });
+    setJsonMode(true);
+    try {
+      await safeParse(['archive', 'merge', 'v1.0.1', 'v1.0.2', '--into', 'v1.0.0', '--json']);
+    } finally {
+      resetJsonModeForTest();
+      deleteSpy.mockRestore();
+    }
+    expect(process.exitCode).toBe(3);
+    expect(lastDoc().error).toMatchObject({
+      code: 'ARCHIVE_WRITE_FAILED',
+      kind: 'internal',
+      detail: { into: 'v1.0.0', version: 'v1.0.1' },
+    });
+    const after = JSON.parse(readFileSync(flowPath(), 'utf-8')) as FlowData;
+    expect(after.meta.archived_versions).toEqual(['v1.0.0']);
+    const target = JSON.parse(readFileSync(shardPath('v1.0.0'), 'utf-8')) as ArchiveFile;
+    expect(Object.keys(target.stages)).toEqual(['v1.0.0-stage-01', 'v1.0.1-stage-01', 'v1.0.2-stage-01']);
+    // 残留的源分片仍在（可经 archive delete 清理）
+    expect(existsSync(shardPath('v1.0.1'))).toBe(true);
+    process.exitCode = 0;
+  });
+
+  it('⑬ 人类模式：dry-run / 成功留 stdout；拒绝 stderr 单行 + exit 1', async () => {
+    setupStandard();
+    await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v1.0.0', '--dry-run']);
+    expect(process.exitCode).toBe(0);
+    expect(String(logMock.mock.calls[logMock.mock.calls.length - 1][0])).toContain('[dry-run]');
+    expect(existsSync(shardPath('v1.0.1'))).toBe(true);
+
+    // 拒绝（目标缺失）：stderr 单行 + exit 1
+    logMock.mockClear();
+    errorMock.mockClear();
+    process.exitCode = 0;
+    await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v9.9.9']);
+    expect(process.exitCode).toBe(1);
+    expect(errorMock).toHaveBeenCalledTimes(1);
+    expect(String(errorMock.mock.calls[0][0])).toContain('v9.9.9');
+
+    // 成功（人类模式）
+    logMock.mockClear();
+    process.exitCode = 0;
+    await safeParse(['archive', 'merge', 'v1.0.1', '--into', 'v1.0.0']);
+    expect(process.exitCode).toBe(0);
+    expect(String(logMock.mock.calls[logMock.mock.calls.length - 1][0])).toContain('v1.0.0');
+    expect(existsSync(shardPath('v1.0.1'))).toBe(false);
+  });
+
+  it('⑭ 父命令 --json（写在子命令之前）同样产出 JSON', async () => {
+    setupStandard();
+    await safeParse(['archive', '--json', 'merge', 'v1.0.1', '--into', 'v1.0.0', '--dry-run']);
+    expect(process.exitCode).toBe(0);
+    const payload = JSON.parse(logMock.mock.calls[logMock.mock.calls.length - 1][0] as string) as Record<string, unknown>;
+    expect(Object.keys(payload)).toEqual(['schemaVersion', 'into', 'from', 'dryRun', 'counts', 'removed']);
+    expect(payload.dryRun).toBe(true);
+  });
+
+  it('⑮ i18n en：merge 输出/帮助键无 CJK', () => {
+    for (const [key, vars] of [
+      ['archive.merge.okTmpl', { into: 'v1.0.0', from: 'v1.0.1', stages: '1', reviews: '0', log: '0', requirements: '0' }],
+      ['archive.merge.dryRunTmpl', { into: 'v1.0.0', from: 'v1.0.1', stages: '1', reviews: '0', log: '0', requirements: '0' }],
+      ['archive.merge.intoRequiredTmpl', {}],
+      ['archive.merge.sameVersionTmpl', { into: 'v1.0.0', version: 'v1.0.0' }],
+      ['archive.merge.notFoundTmpl', { version: 'v1.0.0', role: 'into' }],
+      ['archive.merge.corruptTmpl', { version: 'v1.0.0', role: 'from', issue: 'parse' }],
+      ['archive.merge.conflictTmpl', { kind: 'stage', id: 'x', source: 'v1.0.1', into: 'v1.0.0' }],
+      ['archive.merge.writeFailedTmpl', { into: 'v1.0.0', msg: 'm' }],
+      ['archive.merge.shardDeleteFailedTmpl', { into: 'v1.0.0', version: 'v1.0.1', msg: 'm' }],
+      ['help.archive.merge', {}],
+      ['help.archive.merge.into', {}],
+      ['help.archive.merge.dryRun', {}],
+      ['help.archive.merge.json', {}],
     ] as Array<[string, Record<string, string>]>) {
       expect(/[\u4e00-\u9fff]/.test(t(key, 'en', vars))).toBe(false);
     }

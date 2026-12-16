@@ -1654,10 +1654,12 @@ export function createTools(context) {
   const feelArchive = {
     name: 'feel_archive',
     description:
-      '版本管理。action=list 列出已归档版本；action=show 查看某归档版本；action=create 执行 flow.json 版本分片归档（判据门：该版本全部阶段 done **且** 无 blocking open REV；**无 force 覆盖**；归档后该版本阶段**与该版本的终态需求**从 flow.json 移除，移入归档文件）；action=delete 删除误归档的版本分片并从 flow.json 索引移除（**不可逆**：缺省拒绝 `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW` / `ARCHIVE_NOT_FOUND` 四类，分片含已归档需求时须 force=true；dry_run=true 只预览零写盘）；action=stage_summary 是**另一个**功能（顶层 openfeel archive <stage>，生成阶段摘要到 .openfeel/log/，不动 flow.json）。**发布软门（v1.5.8 / REQ-030）**：该版本仍有未完成需求（非 done/cancelled/rejected）时缺省拒绝且零写盘，须先 `feel_req action=rollover` 顺延，或显式传 allow_unfinished=true 放行。v1.2.4 起 stage_summary **拒绝覆盖**已存在的归档文件（`ARCHIVE_EXISTS`，零写盘）；确需覆盖须传 force=true。',
+      '版本管理。action=list 列出已归档版本；action=show 查看某归档版本；action=create 执行 flow.json 版本分片归档（判据门：该版本全部阶段 done **且** 无 blocking open REV；**无 force 覆盖**；归档后该版本阶段**与该版本的终态需求**从 flow.json 移除，移入归档文件）；action=delete 删除误归档的版本分片并从 flow.json 索引移除（**不可逆**：缺省拒绝 `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW` / `ARCHIVE_NOT_FOUND` 四类，分片含已归档需求时须 force=true；dry_run=true 只预览零写盘）；action=merge 把一个或多个已归档分片（from 数组）并入目标分片（into）：合并 stages/requirements/reviews/log、更新 meta.archived_versions（去掉被并版本、保留目标）、删除被并分片、flow log 追加 archive_merge；拒绝 `ARCHIVE_NOT_FOUND` / `ARCHIVE_SHARD_CORRUPT` / `ARCHIVE_ID_CONFLICT`（分片损坏 / stage·requirement·review ID 冲突 / from==into 等 `INVALID_ARGUMENT`，均零写盘）；dry_run=true 只预览零写盘；action=stage_summary 是**另一个**功能（顶层 openfeel archive <stage>，生成阶段摘要到 .openfeel/log/，不动 flow.json）。**发布软门（v1.5.8 / REQ-030）**：该版本仍有未完成需求（非 done/cancelled/rejected）时缺省拒绝且零写盘，须先 `feel_req action=rollover` 顺延，或显式传 allow_unfinished=true 放行。v1.2.4 起 stage_summary **拒绝覆盖**已存在的归档文件（`ARCHIVE_EXISTS`，零写盘）；确需覆盖须传 force=true。',
     parameters: {
-      action: stringEnum(['list', 'show', 'create', 'delete', 'stage_summary'], '操作。', { required: true }),
+      action: stringEnum(['list', 'show', 'create', 'delete', 'merge', 'stage_summary'], '操作。', { required: true }),
       version: string('版本号（如 v1.2.0；前缀 v 可省略）。show/create/delete 必需。'),
+      from: stringArray('merge 必需：被并入的归档版本号列表（如 ["v1.6.7","v1.6.8","v1.6.9"]；前缀 v 可省略）。'),
+      into: string('merge 必需：目标归档版本号（如 "v1.6.6"；前缀 v 可省略）。'),
       stage: string('阶段 ID（stage_summary 必需）。'),
       dry_run: boolean('create 仅预览判据与将归档内容，零写盘；delete 仅预览删除判定（免 confirm，零写盘）。'),
       allow_unfinished: boolean('create 显式放行「该版本仍有未完成需求」（发布软门；缺省拒绝）。'),
@@ -1722,6 +1724,34 @@ export function createTools(context) {
             } catch (error) {
               throw archiveDeleteRefusal(error, version);
             }
+          });
+        }
+        case 'merge': {
+          // REQ-087：archive merge 出口 #55（拒绝为 envelope 形态，errorFromResult 自动映射稳定码）
+          if (
+            !Array.isArray(args.from)
+            || args.from.length === 0
+            || args.from.some((v) => typeof v !== 'string' || v.trim() === '')
+          ) {
+            throw new FeelError('merge 需要 from：非空的归档版本号数组（如 ["v1.6.7","v1.6.8","v1.6.9"]）。', {
+              kind: 'usage',
+              code: 'FEEL_BAD_USAGE',
+            });
+          }
+          const from = args.from.map((v) => v.trim());
+          const into = requireArg(args, 'into', action);
+          const argv = ['archive', 'merge', ...from, '--into', into, '--json'];
+          pushFlag(argv, '--dry-run', args.dry_run);
+          return envelope(action, async () => {
+            const data = await cli.json(argv, opts);
+            const counts = data && typeof data.counts === 'object' && data.counts !== null ? data.counts : {};
+            const countText = `阶段 ${counts.stages ?? 0} / 审查 ${counts.reviews ?? 0} / 日志 ${counts.log ?? 0} / 需求 ${counts.requirements ?? 0}`;
+            return {
+              data,
+              summary: args.dry_run === true
+                ? `合并预演（${from.join(', ')} → ${into}）：${countText}；未写盘。`
+                : `已把归档版本 ${from.join(', ')} 并入 ${into}（${countText}）；源分片已删除。`,
+            };
           });
         }
         case 'stage_summary': {

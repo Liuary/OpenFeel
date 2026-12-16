@@ -30,7 +30,7 @@
 
 **全局 `--project` 边界（v1.2.2）**：`runCli` argv 预扫描后 `process.chdir` 单点注入；多值且不一致 → `INVALID_ARGUMENT`（exit 1），路径不存在或非目录 → `PROJECT_NOT_FOUND`（exit 1）；命令输出语言按**目标项目**解析，而 `--help` 语言按原始 cwd（`applyHelpI18n` 于 chdir 前执行）；`--log-file` 相对路径按**原始 cwd**；`knowledge dedup` 保留其本地 `--project <path>` 声明（语法零变化，经 `optsWithGlobals()` + 单点解析读取）；CLI 为单进程单命令，`chdir` 每进程至多一次。
 
-**`--version --json`（v1.2.2）**：`--version --json` / `-v --json` 输出 `{schemaVersion:1,version,node}`（三键，exit 0）；纯文本 `--version` 逐字不变。该形态为顶层成功 JSON 形态，**单列，不计入 54 个成功出口、也不计入 55 个注册选项**。
+**`--version --json`（v1.2.2）**：`--version --json` / `-v --json` 输出 `{schemaVersion:1,version,node}`（三键，exit 0）；纯文本 `--version` 逐字不变。该形态为顶层成功 JSON 形态，**单列，不计入 55 个成功出口、也不计入 56 个注册选项**。
 
 ## 错误封装（v1.2.2）
 
@@ -83,7 +83,7 @@
 | `2` | 并发写冲突 | `refusal` | 保留 `EXIT_CONCURRENT`；可重试 |
 | `3` | 内部错误 | `internal` | **v1.2.2 新增**；既有 0/1/2 语义零改动 |
 
-### `code → kind → exitCode`（26 行，与契约 §3 同源）
+### `code → kind → exitCode`（28 行，与契约 §3 同源）
 
 | code | kind | exitCode |
 |------|------|:--:|
@@ -113,8 +113,10 @@
 | `ARCHIVE_STAGE_ACTIVE` | refusal | 1（v1.6.6 / REQ-078：该版本在活跃 `flow.json` 里仍有阶段；零写盘） |
 | `ARCHIVE_STAGE_UNFINISHED` | refusal | 1（v1.6.6 / REQ-078：分片内仍有非 done 阶段；零写盘） |
 | `ARCHIVE_BLOCKING_REVIEW` | refusal | 1（v1.6.6 / REQ-078：分片内仍有 blocking open REV；零写盘） |
+| `ARCHIVE_SHARD_CORRUPT` | refusal | 1（REQ-087：`archive merge` 分片存在但不可解析 / 形态非法 / version 字段不符；零写盘） |
+| `ARCHIVE_ID_CONFLICT` | refusal | 1（REQ-087：`archive merge` stage / requirement / review ID 冲突；零写盘） |
 
-> v1.6.1 / REQ-063 起，`REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED` **已进本表**：`req claim` / `advance` / `complete` 的 `--json` 失败走 envelope（`error.code` 为稳定码），不再只能靠 i18n 文案取证；**无 `REQ_REVIEW_GATE`**（REV-P02）。v1.6.6 / REQ-076 补两码（`VERIFY_COMMAND_FAILED` / `REQ_ALREADY_DONE`），v1.6.6 / REQ-078 补 `archive delete` 四码（全表 **26 行**，与 `src/core/errors.ts` 的 `CLI_ERROR_TABLE` 逐一对应）。
+> v1.6.1 / REQ-063 起，`REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED` **已进本表**：`req claim` / `advance` / `complete` 的 `--json` 失败走 envelope（`error.code` 为稳定码），不再只能靠 i18n 文案取证；**无 `REQ_REVIEW_GATE`**（REV-P02）。v1.6.6 / REQ-076 补两码（`VERIFY_COMMAND_FAILED` / `REQ_ALREADY_DONE`），v1.6.6 / REQ-078 补 `archive delete` 四码，REQ-087 补 `archive merge` 两码（`ARCHIVE_SHARD_CORRUPT` / `ARCHIVE_ID_CONFLICT`；全表 **28 行**，与 `src/core/errors.ts` 的 `CLI_ERROR_TABLE` 逐一对应）。
 
 ### 迁移边界
 
@@ -920,6 +922,27 @@ openfeel archive delete <version> [--dry-run] [--force] [--confirm <version>] [-
 
 **典型用法**：清理幽灵版本 `openfeel archive delete v1.7.0 --confirm v1.7.0`（先 `--dry-run` 预演）。
 
+### archive merge &lt;from...&gt; --into &lt;version&gt;
+
+把一个或多个已归档版本分片并入目标版本分片（**REQ-087**；出口 #55）。合并 `stages` / `requirements` / `reviews` / `log`，更新 `meta.archived_versions`（去掉被并版本、保留目标版本），删除被并分片，`flow.json.log` 追加 `archive_merge`。
+
+```bash
+openfeel archive merge <from...> --into <version> [--dry-run] [--json]
+```
+
+| 参数/选项 | 说明 |
+|------|------|
+| `from...` | 被并入的归档版本号（可多个；前缀 `v` 可省略，经 `normalizeArchiveVersion` 归一；按首次出现去重保序） |
+| `--into <version>` | 目标归档版本号（必填；缺失/空 → `INVALID_ARGUMENT`，`detail={field:'into'}`，零写盘） |
+| `--dry-run` | 仅预览：全部校验照常执行，输出合并后预计 `counts`，**零写盘**（不 `save()` / 不写分片 / 不删分片 / 不记日志） |
+| `--json` | 出口 #55：固定 6 键 `schemaVersion,into,from,dryRun,counts,removed`（`counts` 键序 `stages,reviews,log,requirements`） |
+
+**拒绝（一律 envelope / exit 1、零写盘）**：`INVALID_ARGUMENT`（缺 `--into` / 版本非法 / `from==into`）→ `NO_INIT` → `ARCHIVE_NOT_FOUND`（分片缺失，`detail={version,role:'into'\|'from'}`）→ `ARCHIVE_SHARD_CORRUPT`（分片不可解析 / 形态非法 / version 字段不符，`detail={version,role,issue}`）→ `ARCHIVE_ID_CONFLICT`（stage / requirement / review ID 与目标或已接受源分片冲突，`detail={kind,id,source,into}`）。ID 冲突检测顺序固定：按 `from` 传入顺序，逐源检查 stage → requirement → review。
+
+**写序（事务不变量）**：`removeArchivedVersion`（逐个 from）+ `addArchivedVersion`（into）→ `appendLog({action:'archive_merge',detail:{into,from,stages,reviews,log,requirements}})` → `save()`（原子写 + `.bak`）→ `writeArchiveFile`（合并后的目标分片）→ 逐个 `deleteArchiveFile`（源分片）。`save()` 并发冲突 → exit 2（分片零改，可重试）；目标写盘失败 → `ARCHIVE_WRITE_FAILED`/internal/3（索引已收敛，直接重跑 merge 收敛）；删源失败 → `ARCHIVE_WRITE_FAILED`/internal/3（索引已收敛、目标已合并，用 `archive delete <v> --force --confirm <v>` 清理残留分片）。
+
+**典型用法**：合并未发布分片 `openfeel archive merge v1.6.7 v1.6.8 v1.6.9 --into v1.6.6 --dry-run`（先预演）。
+
 ---
 
 ## req — 需求流转
@@ -1293,9 +1316,9 @@ openfeel dashboard --json             # stdout 恰好一个 JSON 文档（不写
 - **退出码**：`0` 成功（含空数据、含 `health.ok=false`、含 `--open` 拉起失败）；`1` 参数拒绝（`INVALID_ARGUMENT`）/ 未初始化（`NO_INIT`）；`3` 建目录或写盘失败（`INTERNAL_ERROR`）。**无 2**（零 `flow.json` 写、不加锁）。
 - 完整 JSON 契约见 [json-contract.md](json-contract.md) §5 #43。
 
-## JSON 出口一览（v1.6.6 快照：#54 `archive delete`；本版新增 #53 `test plan` / #54 `archive delete`，此前 v1.6.5 #52 `config unset`、v1.6.1 #47~#49 `req claim/advance/complete`、#50 `req plan`、#51 `lint adherence`）
+## JSON 出口一览（#55 `archive merge`；此前 #53 `test plan` / #54 `archive delete`、v1.6.5 #52 `config unset`、v1.6.1 #47~#49 `req claim/advance/complete`、#50 `req plan`、#51 `lint adherence`）
 
-> 计数口径：**54 个成功出口 / 55 个注册 `--json` 选项**（54 + `flow advance --json` 错误模式开关 1 个；v1.5.6 新增 #41 `lint req`；v1.5.8 / REQ-030 新增 #42 `req release-check`；v1.5.10 新增 #43 `dashboard`；v1.6.0 补登 #44 `dev clean`、新增 #45 `req body` / #46 `lint fill`；v1.6.1 新增 #47 `req claim` / #48 `req advance` / #49 `req complete` / #50 `req plan` / #51 `lint adherence`；v1.6.5 / REQ-073 新增 #52 `config unset`；v1.6.6 / REQ-077 新增 #53 `test plan`；v1.6.6 / REQ-078 新增 #54 `archive delete`）。`--version --json` **单列，不计入**（既非 Commander 选项、也非出口）；**`npm run release --json` 也不计入**（`scripts/release.mjs` 的脚本自有输出，不是 CLI 子命令）。权威表见 [json-contract.md](json-contract.md) §5；`flow advance --json` 为错误模式开关（成功仍人类文本）。
+> 计数口径：**55 个成功出口 / 56 个注册 `--json` 选项**（55 + `flow advance --json` 错误模式开关 1 个；v1.5.6 新增 #41 `lint req`；v1.5.8 / REQ-030 新增 #42 `req release-check`；v1.5.10 新增 #43 `dashboard`；v1.6.0 补登 #44 `dev clean`、新增 #45 `req body` / #46 `lint fill`；v1.6.1 新增 #47 `req claim` / #48 `req advance` / #49 `req complete` / #50 `req plan` / #51 `lint adherence`；v1.6.5 / REQ-073 新增 #52 `config unset`；v1.6.6 / REQ-077 新增 #53 `test plan`；v1.6.6 / REQ-078 新增 #54 `archive delete`；REQ-087 新增 #55 `archive merge`）。`--version --json` **单列，不计入**（既非 Commander 选项、也非出口）；**`npm run release --json` 也不计入**（`scripts/release.mjs` 的脚本自有输出，不是 CLI 子命令）。权威表见 [json-contract.md](json-contract.md) §5；`flow advance --json` 为错误模式开关（成功仍人类文本）。
 
 | # | 出口 | 命令面 | 顶层键序 |
 |:-:|------|--------|----------|
@@ -1353,9 +1376,10 @@ openfeel dashboard --json             # stdout 恰好一个 JSON 文档（不写
 | 52 | `config unset` | `config unset <key> --json` | `schemaVersion,key,removed,path`（键不存在时末位追加 `reason`） |
 | 53 | `test plan` | `test plan [--since <ref>] [--files a,b] --json` | `schemaVersion,changedFiles,commands,fallbackFull,source` |
 | 54 | `archive delete` | `archive delete <version> [--dry-run] [--force] [--confirm <version>] --json` | `schemaVersion,version,removed,path`（拒绝时末位追加 `reason`） |
-| 单列 | `--version --json` | `--version --json` / `-v --json` | `schemaVersion,version,node`（**不计入 54 / 55**） |
+| 55 | `archive merge` | `archive merge <from...> --into <version> [--dry-run] --json` | `schemaVersion,into,from,dryRun,counts,removed` |
+| 单列 | `--version --json` | `--version --json` / `-v --json` | `schemaVersion,version,node`（**不计入 55 / 56**） |
 
-> 说明：以上为 **v1.6.6 快照**（54 个成功出口；v1.5.6 #41 → v1.5.8 #42 → v1.5.10 #43 → v1.6.0 #44 补登 + #45/#46 → v1.6.1 #47~#51 → v1.6.5 #52 `config unset` → v1.6.6 #53 `test plan` / #54 `archive delete`）的命令面概览；完整子命令 / 选项以 `openfeel <cmd> --help` 为准。
+> 说明：以上为命令面概览（55 个成功出口；v1.5.6 #41 → v1.5.8 #42 → v1.5.10 #43 → v1.6.0 #44 补登 + #45/#46 → v1.6.1 #47~#51 → v1.6.5 #52 `config unset` → v1.6.6 #53 `test plan` / #54 `archive delete` → REQ-087 #55 `archive merge`）；完整子命令 / 选项以 `openfeel <cmd> --help` 为准。
 
 ## release — 发布链路（v1.6.1 / REQ-061；v1.6.5 / REQ-074 增 `--bump`；`npm run release`，非 CLI 子命令）
 

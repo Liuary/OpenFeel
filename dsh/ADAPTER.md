@@ -13,7 +13,7 @@
 - **落点**：`ctx.tools`（15 个 `feel_*` 工具）、`ctx.commands`（`/feel`）、
   `ctx.systemPrompt`（`<feel_mode>` 纪律段 + 每轮提醒段）。不写任何领域状态。
 - **契约**：CLI 的 `--json` 出口以 [`docs/json-contract.md`](https://github.com/Liuary/OpenFeel/blob/master/docs/json-contract.md) 为**单一权威**
-  （v1.6.6 起 54 个成功出口 / 55 个注册 `--json` 选项）；本适配器只消费、不重实现。
+  （REQ-087 起 55 个成功出口 / 56 个注册 `--json` 选项）；本适配器只消费、不重实现。
 - **升级**：`npm i -g openfeel@latest` → 重启 DSH。适配器版本要求见 `package.json`
   的 `openfeel.requiresCli`（≥1.6.6；`archive delete` / `feel_archive action=delete` / `feel_req action=plan` / 发布闸硬化是硬依赖）。
 
@@ -325,6 +325,13 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
 - **发布参数与 bump（v1.6.6 / REQ-084 收紧后的现行口径）**：① **agent 只能 `--dry-run` 预演**：`--bump <kind> --dry-run`（值感知，`--bump=patch` 也算；`--reason <文本>` 被消费；realpath 必须等于 `<项目根>/scripts/release.mjs`）→ class 4 warn + `release-bump-allowlisted`；② **真实 bump 一律硬拒**：`--bump … --confirm`、缺 `--dry-run` 的 bump、以及 `npm run release -- --bump … --confirm`（node 与包管理器两载体）→ 第 1 类 `kind=release-bump` / `reason=shell-release-bump`，文案「版本 bump 只能由人在外部终端执行；agent 只能 `--dry-run` 预演」（与相位无关）；③ `--publish` / `--tag` / `--push` / `--commit-archive` **无条件拒绝**（第 1 类 `shell-release-publish`，与相位无关），`npm run release -- --publish` 这种第 4 类盲放路径同样被挡；④ `scripts/release.mjs --bump` 写 **5** 个版本字段（含 `dsh/package.json` 的 `openfeel.requiresCli = ">=<新版本>"`），`checkVersionConsistency` 对「缺失 / 旧值」都返回 `ok:false` 并点名该字段；⑤ `scripts/release.mjs` 距上次发布 `< 24h` 再发 patch → **exit 1 零写盘**（`--confirm-twice` 保留兼容但已废弃、不再能绕过）。
 - **兼容性**：不改 shellGate 默认档（`dsh/cordis.patch.yml` 保持注释）、不动 `READONLY_PROGRAMS` 里与 openfeel 无关的条目、不新增工具/子命令。
 
+## REQ-087：`archive merge` 与 `feel_archive action=merge`
+
+- **CLI 出口 #55**：`openfeel archive merge <from...> --into <version> [--dry-run] --json`（6 键固定序 `schemaVersion,into,from,dryRun,counts,removed`；拒绝走 envelope：`INVALID_ARGUMENT` / `NO_INIT` / `ARCHIVE_NOT_FOUND` / `ARCHIVE_SHARD_CORRUPT` / `ARCHIVE_ID_CONFLICT`，exit 1 且零写盘）。CLI 出口计数 54/55 → **55/56**。
+- **`feel_archive action=merge`**：只扩现有 `feel_archive`——action 枚举加 `merge`，参数加 `from`（array<string>，被并入的归档版本列表）与 `into`（string，目标版本）；argv 拼 `['archive','merge',...from,'--into',into,'--json']`，`dry_run=true` 时加 `--dry-run`。`from` 必须为非空字符串数组（否则 `FEEL_BAD_USAGE` usage 拒绝），`into` 走 `requireArg`。拒绝为 envelope 形态，`adapters/cli.js` 的 `errorFromResult` 自动映射为带稳定 `code` 的 `FeelError`（无需 legacy reason 翻译）。**不新增工具**（工具数仍 15；`contract.js` 断言 merge 枚举 / `from` array<string> / `into` string / description 提到 `action=merge`）。
+- **执行通道**：`archive` 只读子命令白名单为空集，agent shell 调用 `openfeel archive merge …`（含 `--dry-run`）仍判 `openfeel-write` 硬拒（guard 语义未放宽）；真实合并须经重启后的 `feel_archive action=merge` 或用户外部终端 CLI。
+- **兼容性**：不改 `flow-archive/**` 读侧宽容行为（`readArchiveFile` 既有行为零改）；新增严格读原语 `readArchiveShardStrict` 仅 `archive merge` 使用；不改其它 `feel_*` 工具既有契约。
+
 ## v1.6.6：release 白名单对输出重定向 / 管道稳健（REQ-081）
 
 > 基线：CLI `1.6.6`（`openfeel.requiresCli >=1.6.6`）；本版只改 guard 判定与文档，工具面**仍 15 个**。
@@ -390,7 +397,7 @@ v1.6.0 的 13 键（`dispatchId,ts,leadSessionId,origin,stage,phase,targetAgent,
 
 ```bash
 cd dsh
-node test/contract.js      # 55 — DSH schema 契约（真实 assertSupportedJsonSchema；2026-11-27 实测）
+node test/contract.js      # 56 — DSH schema 契约（真实 assertSupportedJsonSchema；2026-12-16 实测）
 node test/verify.js        # 138 — 行为（真实 CLI + 真实 .openfeel 副本；2026-12-15 实测）
 node test/guard.js         # 219 — 写入门禁（fake ToolExecution + 临时工作区；2026-12-15 实测）
 node test/preflight.js     # 10 — 写前自愈（账本窗口与写入前刷新；2026-11-27 实测）

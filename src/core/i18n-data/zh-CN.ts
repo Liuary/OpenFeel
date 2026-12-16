@@ -745,6 +745,16 @@ export const archive: I18nDomain = {
   'delete.confirmRequiredTmpl':  { key: 'archive.delete.confirmRequiredTmpl',  zh: '错误：删除不可逆，请用 --confirm {version} 复述版本号（零写盘）', en: '' },
   'delete.confirmMismatchTmpl':  { key: 'archive.delete.confirmMismatchTmpl',  zh: '错误：--confirm 与目标版本不符（{confirm} ≠ {version}）；拒绝删除（零写盘）', en: '' },
   'delete.shardDeleteFailedTmpl': { key: 'archive.delete.shardDeleteFailedTmpl', zh: '错误：flow.json 索引已清理，但删除分片 {version} 失败（{msg}）；请重跑同一条命令收尾（幂等）。', en: '' },
+  // archive merge（REQ-087：未发布分片并入目标分片）
+  'merge.okTmpl':               { key: 'archive.merge.okTmpl',               zh: '✓ 已合并归档分片：{from} → {into}（阶段 {stages} / 审查 {reviews} / 日志 {log} / 需求 {requirements}）；源分片已移除，索引已清理（flow.json 已写入，旧版本保留为 .bak）', en: '' },
+  'merge.dryRunTmpl':           { key: 'archive.merge.dryRunTmpl',           zh: '[dry-run] 将把归档分片 {from} 并入 {into}（合并后阶段 {stages} / 审查 {reviews} / 日志 {log} / 需求 {requirements}）；未写盘', en: '' },
+  'merge.intoRequiredTmpl':     { key: 'archive.merge.intoRequiredTmpl',     zh: '错误：缺少必需参数 --into <version>；用法：openfeel archive merge <from...> --into <version> [--dry-run]（零写盘）', en: '' },
+  'merge.sameVersionTmpl':      { key: 'archive.merge.sameVersionTmpl',      zh: '错误：不能把版本 {version} 并入它自身（--into {into} 与 from 相同）；拒绝合并（零写盘）', en: '' },
+  'merge.notFoundTmpl':         { key: 'archive.merge.notFoundTmpl',         zh: '错误：归档分片 {version}（角色：{role}）不存在；拒绝合并（零写盘）', en: '' },
+  'merge.corruptTmpl':          { key: 'archive.merge.corruptTmpl',          zh: '错误：归档分片 {version}（角色：{role}）已损坏或形态非法（{issue}）；拒绝合并（零写盘）', en: '' },
+  'merge.conflictTmpl':         { key: 'archive.merge.conflictTmpl',         zh: '错误：归档分片 {source} 与目标 {into} 的 {kind} ID 冲突：{id}；拒绝合并（零写盘）', en: '' },
+  'merge.writeFailedTmpl':      { key: 'archive.merge.writeFailedTmpl',      zh: '错误：flow.json 索引已收敛、审计日志已写入，但写入目标分片 {into} 失败（{msg}）；请直接重跑同一条 merge 命令收敛（幂等；源分片仍在）', en: '' },
+  'merge.shardDeleteFailedTmpl': { key: 'archive.merge.shardDeleteFailedTmpl', zh: '错误：flow.json 索引已收敛、目标分片 {into} 已合并，但删除源分片 {version} 失败（{msg}）；请用 openfeel archive delete {version} --force --confirm {version} 清理残留分片', en: '' },
 };
 
 /* ==================== roadmap 域：路线图命令 ==================== */
@@ -1072,6 +1082,10 @@ export const help: I18nDomain = {
   'archive.delete.force':  { key: 'help.archive.delete.force',  zh: '放行「分片含已归档需求」（缺省拒绝并报告需求数；需求数据会随分片一并删除）', en: '' },
   'archive.delete.confirm': { key: 'help.archive.delete.confirm', zh: '破坏性确认：必须原样复述目标版本号（如 --confirm v1.1.7），不是布尔开关', en: '' },
   'archive.delete.json':   { key: 'help.archive.delete.json',   zh: '以 JSON 输出 { schemaVersion, version, removed, path }（拒绝时末位追加 reason）', en: '' },
+  'archive.merge':         { key: 'help.archive.merge',         zh: '把一个或多个已归档版本分片并入目标分片（合并 stages / requirements / reviews / log，更新索引并删除被并分片；拒绝时不写盘）', en: '' },
+  'archive.merge.into':    { key: 'help.archive.merge.into',    zh: '目标归档版本号（如 v1.6.6；前缀 v 可省略）；必填', en: '' },
+  'archive.merge.dryRun':  { key: 'help.archive.merge.dryRun',  zh: '仅预览合并结果与校验（照常拒绝；零写盘）', en: '' },
+  'archive.merge.json':    { key: 'help.archive.merge.json',    zh: '以 JSON 输出 { schemaVersion, into, from, dryRun, counts, removed }', en: '' },
 
   // roadmap
   'roadmap':               { key: 'help.roadmap',               zh: '分期大纲管理', en: '' },

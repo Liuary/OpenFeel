@@ -1033,6 +1033,72 @@ describe('33 出口 JSON 契约冻结（stage-95 op-001 / stage-96 / stage-97）
     process.exitCode = 0;
   });
 
+  it('#55 archive merge：成功 6 键固定序；dry-run 预览零写盘；拒绝 envelope + exit 1', async () => {
+    const mgr = new FlowManager(tmpDir);
+    const data = mgr.getData()!;
+    data.meta.archived_versions = ['v2.0.0', 'v2.0.1'];
+    mgr.setData(data);
+    mgr.save();
+    const dir = join(tmpDir, '.openfeel', 'flow-archive');
+    mkdirSync(dir, { recursive: true });
+    const mkStage = (id: string): Record<string, unknown> => ({
+      name: id, phase: 'done', status: 'done', deps: [], ops: {},
+    });
+    writeFileSync(join(dir, 'v2.0.0.json'), JSON.stringify({
+      schemaVersion: 1,
+      version: 'v2.0.0',
+      archived_at: '2026-12-01T00:00:00.000Z',
+      stages: { 'v2.0.0-stage-01': mkStage('v2.0.0-stage-01') },
+      reviews: [],
+      log: [],
+      counts: { stages: 1, reviews: 0, log: 0 },
+    }, null, 2) + '\n', 'utf-8');
+    writeFileSync(join(dir, 'v2.0.1.json'), JSON.stringify({
+      schemaVersion: 1,
+      version: 'v2.0.1',
+      archived_at: '2026-12-01T00:00:00.000Z',
+      stages: { 'v2.0.1-stage-01': mkStage('v2.0.1-stage-01') },
+      reviews: [],
+      log: [],
+      counts: { stages: 1, reviews: 0, log: 0 },
+    }, null, 2) + '\n', 'utf-8');
+
+    // dry-run：6 键固定序、dryRun:true、removed:[]、零写盘
+    const dry = await doc(['archive', 'merge', 'v2.0.1', '--into', 'v2.0.0', '--dry-run', '--json']);
+    expect(Object.keys(dry)).toEqual(['schemaVersion', 'into', 'from', 'dryRun', 'counts', 'removed']);
+    expect(dry.into).toBe('v2.0.0');
+    expect(dry.from).toEqual(['v2.0.1']);
+    expect(dry.dryRun).toBe(true);
+    expect(dry.removed).toEqual([]);
+    expect(dry.counts).toEqual({ stages: 2, reviews: 0, log: 0, requirements: 0 });
+    expect(existsSync(join(dir, 'v2.0.1.json'))).toBe(true);
+    expect(process.exitCode).toBe(0);
+
+    // 成功：6 键固定序、dryRun:false、removed=from、源分片删除
+    const ok = await doc(['archive', 'merge', 'v2.0.1', '--into', 'v2.0.0', '--json']);
+    expect(Object.keys(ok)).toEqual(['schemaVersion', 'into', 'from', 'dryRun', 'counts', 'removed']);
+    expect(ok.dryRun).toBe(false);
+    expect(ok.removed).toEqual(['v2.0.1']);
+    expect(ok.counts).toEqual({ stages: 2, reviews: 0, log: 0, requirements: 0 });
+    expect(existsSync(join(dir, 'v2.0.1.json'))).toBe(false);
+    expect(process.exitCode).toBe(0);
+
+    // 拒绝：envelope（schemaVersion, error 两键）+ exit 1
+    setJsonMode(true);
+    let refused: Record<string, unknown>;
+    try {
+      refused = await doc(['archive', 'merge', 'v9.9.9', '--into', 'v2.0.0', '--json']);
+    } finally {
+      resetJsonModeForTest();
+    }
+    expect(Object.keys(refused)).toEqual(['schemaVersion', 'error']);
+    expect(refused.error).toMatchObject({
+      code: 'ARCHIVE_NOT_FOUND', kind: 'refusal', detail: { version: 'v9.9.9', role: 'from' },
+    });
+    expect(process.exitCode).toBe(1);
+    process.exitCode = 0;
+  });
+
   it('#29 view list：3 键 + reviews 10 键（blocking 缺省 true / false）', async () => {
     seedReviews([
       {

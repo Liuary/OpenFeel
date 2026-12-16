@@ -3,10 +3,10 @@
 - **执行模式**：auto
 - **自动推进**：enabled
 - **工作流模式**：full
-- **状态**：coding
-- **当前责任 Agent**：openfeel-executor
-- **上一责任 Agent**：openfeel-schemer
-- **更新时间**：2026-12-14 16:23
+- **状态**：done
+- **当前责任 Agent**：none
+- **上一责任 Agent**：openfeel-archiver
+- **更新时间**：2026-12-16 15:47
 
 ## Worktree / Session
 

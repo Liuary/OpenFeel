@@ -1,9 +1,10 @@
 # OpenFeel CLI JSON 输出契约（v1.6.1）
 
-- **权威范围**：`--json` 成功输出（54 个成功出口）与 `--json` 失败输出（错误 envelope / legacy 双形态）。
+- **权威范围**：`--json` 成功输出（55 个成功出口）与 `--json` 失败输出（错误 envelope / legacy 双形态）。
 - **实现锚点**：`src/commands/shared/json-output.ts`（契约助手）、`src/commands/shared/errors.ts` 与 `src/cli/index.ts`（错误层，stage-95 op-002）。
 - **维护纪律**：本文件为单一权威；源码实测变更须同批更新本文件与可执行冻结测试 `test/cli/json-contract.test.ts`。§6 登记的是有意增量清单，未登记即视为破坏。
 - **v1.6.6 / REQ-078 追加**：新增出口 **#54 `archive delete`**（版本分片删除；4 键固定序 `schemaVersion,version,removed,path`，拒绝时末位条件键 `reason` ∈ `ARCHIVE_NOT_FOUND` / `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW` / `requirements_present` 并 exit 1；`--dry-run` 免 `--confirm`、只读；`--confirm <version>` 取**版本回显字符串**）；§3 错误码表 +4 行（计 **26 行**）。计数升为 **54 成功出口 / 55 注册 `--json` 选项**；工具数仍 15（`feel_archive` 只扩 action）。既有 53 个出口字段键集/键序/类型**零改动**。详见 §5 #54 与 §17.7。
+- **REQ-087 追加**：新增出口 **#55 `archive merge`**（未发布分片并入目标分片；6 键固定序 `schemaVersion,into,from,dryRun,counts,removed`，`--dry-run` 成功 `dryRun:true,removed:[]` 且零写盘；拒绝走 envelope：`INVALID_ARGUMENT`（缺 `--into` / 版本非法 / `from==into`）/ `NO_INIT` / `ARCHIVE_NOT_FOUND` / `ARCHIVE_SHARD_CORRUPT` / `ARCHIVE_ID_CONFLICT`，exit 1 且零写盘）；§3 错误码表 +2 行（`ARCHIVE_SHARD_CORRUPT` / `ARCHIVE_ID_CONFLICT`，计 **28 行**）。计数升为 **55 成功出口 / 56 注册 `--json` 选项**；工具数仍 15（`feel_archive` 扩 action=`merge` + 参数 `from`/`into`）。既有 54 个出口字段键集/键序/类型**零改动**。详见 §5 #55 与 §17.8。
 - **v1.6.6 / REQ-077 追加**：新增出口 **#53 `test plan`**（影响面回归选择；5 键固定序 `schemaVersion,changedFiles,commands,fallbackFull,source`；只读、**恒 exit 0**；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']`；空 diff → `commands:[]`；**不做 diff 哈希缓存**）。计数升为 **53 成功出口 / 54 注册 `--json` 选项**；工具数仍 15（`feel_*` 不新增工具）。既有 52 个出口字段键集/键序/类型**零改动**。详见 §5 #53 与 §17.6。
 - **v1.6.6 / REQ-076 追加**：#49 `req complete` 追加**条件键 `changed`**（末位第 6 键，仅「已 `done` + 载荷全字段相同」的幂等重放出现且恒 `false`；同载荷 exit 0、不同载荷 → `REQ_ALREADY_DONE` + exit 1 + **零写盘**）；§3 错误码表 +2 行（`VERIFY_COMMAND_FAILED` / `REQ_ALREADY_DONE`，计 **22 行**）；`req verify` / `req complete` 新增 **`--command <cmd>`**（真跑，按退出码判定；记录 `verification.command/exitCode/digest` 三字段，非 0 → 拒绝记录且零写盘）。其中 **`digest` = 输出末 8KB 的 sha256，仅用于同一证据的快速比对，不是全量防篡改指纹**（前段输出不参与摘要，命令与退出码为独立字段）。既有 52 个出口的键集/键序/类型**零改动**（只增条件键与错误码，无删除/重排）。
 - **v1.6.1 / REQ-063 追加**：新增出口 **#47 `req claim`** / **#48 `req advance`** / **#49 `req complete`**（需求写命令 `--json` 首次落地，A63.3）；计数升为 **49 成功出口 / 50 注册 `--json` 选项**；错误码表扩到 **20 行**（新增 `REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED`，消除「gate 码只能靠 human 文案取证」的妥协；**无 `REQ_REVIEW_GATE`**）。`req` 三命令失败形态见 §4.4。`req board` / `dashboard` 的 `groups` 键序随 `REQ_STATUSES` 新增 `review_pending` 一档（旧 7 键**一个不删**，插在 `in_progress` 与 `done` 之间）。
@@ -71,10 +72,12 @@
 | `ARCHIVE_STAGE_ACTIVE` | refusal | 1（v1.6.6 / REQ-078：该版本在活跃 `flow.json` 里仍有阶段，不是已归档版本；零写盘） |
 | `ARCHIVE_STAGE_UNFINISHED` | refusal | 1（v1.6.6 / REQ-078：分片内仍有 `phase !== 'done'` 阶段；零写盘） |
 | `ARCHIVE_BLOCKING_REVIEW` | refusal | 1（v1.6.6 / REQ-078：分片内仍有 blocking open REV（`blocking !== false && status === 'open'`）；零写盘） |
+| `ARCHIVE_SHARD_CORRUPT` | refusal | 1（REQ-087：`archive merge` 分片存在但不可解析 / 形态非法 / `version` 字段不符；零写盘） |
+| `ARCHIVE_ID_CONFLICT` | refusal | 1（REQ-087：`archive merge` stage / requirement / review ID 冲突；零写盘） |
 
 - `code` 为语言无关常量（zh/en 一致）；`message` 可本地化。
 - 映射表与 `src/core/errors.ts` 同源；可执行断言由 `test/cli/error-envelope.test.ts`（op-002）承担。
-- **行数口径**：本表 **26 行**，与 `CLI_ERROR_TABLE.length` 逐一对应（`src/core/errors.ts`）。
+- **行数口径**：本表 **28 行**，与 `CLI_ERROR_TABLE.length` 逐一对应（`src/core/errors.ts`）。
 - **需求门禁码（v1.6.1 / REQ-063 收口）**：`REQ_BODY_GATE` / `REQ_PLAN_GATE` / `REQ_PLAN_DEVIATION` / `REQ_REVIEW_REQUIRED` / `REQ_VERIFY_REQUIRED` 已随 `req claim/advance/complete --json` 进入本表（此前只以 i18n 文案 + exit 1 呈现）。映射单点 = `src/commands/req.ts` 的 `REQ_GATE_ERROR_CODE`（`RequirementErrorCode → CliErrorCode`）；**不存在 `REQ_REVIEW_GATE`**（REQ-063 正文只认两码）。
 
 ## §4 错误形态（envelope 与 legacy 双形态）
@@ -142,9 +145,9 @@ typeof doc.error === 'string'  → legacy
 - 退出码 1（`kind=refusal`）；stdout **恰一个** JSON 文档、stderr 零输出；拒绝路径**零写盘**。
 - 判别仍走 §4.3（`error` 为 object ⇒ envelope）；`errorKind` 仅为既有消费者保留。
 
-## §5 54 出口冻结表
+## §5 55 出口冻结表
 
-> 计数口径：**54 个成功 JSON 出口**（#1~#54；v1.6.6 / REQ-078 新增 #54 `archive delete`，v1.6.6 / REQ-077 新增 #53 `test plan`，v1.6.5 / REQ-073 新增 #52 `config unset`，v1.6.1 / REQ-063 新增 #47~#49、REQ-064 新增 #50、REQ-066 新增 #51）。`flow advance --json` 为错误封装开关，不计入（见 §7）。v1.6.0 / stage-132 新增 #46 `lint fill`、#45 `req body`，并补登既有 #44 `dev clean`（v1.5.23 / REQ-041 实现但此前漏登记）；v1.5.10 / stage-125 新增 #43 `dashboard`（v1.5.8 / REQ-030 新增 #42 `req release-check`）。
+> 计数口径：**55 个成功 JSON 出口**（#1~#55；REQ-087 新增 #55 `archive merge`，v1.6.6 / REQ-078 新增 #54 `archive delete`，v1.6.6 / REQ-077 新增 #53 `test plan`，v1.6.5 / REQ-073 新增 #52 `config unset`，v1.6.1 / REQ-063 新增 #47~#49、REQ-064 新增 #50、REQ-066 新增 #51）。`flow advance --json` 为错误封装开关，不计入（见 §7）。v1.6.0 / stage-132 新增 #46 `lint fill`、#45 `req body`，并补登既有 #44 `dev clean`（v1.5.23 / REQ-041 实现但此前漏登记）；v1.5.10 / stage-125 新增 #43 `dashboard`（v1.5.8 / REQ-030 新增 #42 `req release-check`）。
 
 | # | 出口 | 顶层键序 | 元素/嵌套键（实测） | 条件键/形态 |
 |:-:|------|----------|--------------------|------------|
@@ -202,6 +205,7 @@ typeof doc.error === 'string'  → legacy
 | 52 | `config unset` | 成功：`schemaVersion,key,removed,path`；键不存在：同形末位追加 `reason` | `key` 回显用户输入原键；`removed` boolean；`path` = `.openfeel/config.yaml` 绝对路径；`reason` ∈ `not_found` / `config-missing` | 恒在（v1.6.5 / REQ-073 A73.1/A73.2；4 键固定序）。键不存在 → `removed:false` + `reason` + exit 1（不 `process.exit`，防管道截断）；非法键路径 / `--global` → envelope `INVALID_ARGUMENT`（refusal/1，零写盘）；删除后 `ConfigSchema` 复验失败 → `INTERNAL_ERROR`/3（零写盘）；文件不存在 → `removed:false, reason:'config-missing'` + exit 1 |
 | 53 | `test plan` | `schemaVersion,changedFiles,commands,fallbackFull,source` | `changedFiles:string[]`（POSIX 相对路径，`--files` 或 `git diff --name-only` 的结果）；`commands:string[]`（完整可执行命令，按映射声明序去重）；`fallbackFull:boolean`；`source` ∈ `impact.yaml` / `fallback` | 恒在（v1.6.6 / REQ-077 B3b；5 键固定序）。**只读、恒 exit 0**；无命中 / 缺 `.openfeel/impact.yaml` / YAML 非法 → `fallbackFull:true` + `commands:['npm test']` + `source:'fallback'`；**空 diff → `commands:[]` + `fallbackFull:false`**（无事可跑 ≠ 全量）；不做 diff 哈希缓存 |
 | 54 | `archive delete` | 成功/预演：`schemaVersion,version,removed,path`；拒绝：同形末位追加 `reason` | `version` 为**归一出**的版本号（`vX.Y[.Z]`）；`removed` boolean（预演恒 `false`）；`path` = `.openfeel/flow-archive/<version>.json` 绝对路径；`reason` ∈ `ARCHIVE_NOT_FOUND` / `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW` / `requirements_present` | 恒在（v1.6.6 / REQ-078；4 键固定序）。拒绝 → `removed:false` + `reason` + exit 1（置 `process.exitCode` 后 return，不 `process.exit`）；`--dry-run` 成功 → `removed:false` 且**无** `reason`、exit 0；`--confirm <version>` 取版本回显字符串（缺/不符 → envelope `INVALID_ARGUMENT`）；四类硬拒绝一律零写盘；`requirements_present` 可由 `--force` 放行 |
+| 55 | `archive merge` | `schemaVersion,into,from,dryRun,counts,removed` | `into` = 归一版本号（目标）；`from` = 归一后的源版本数组（去重保序）；`dryRun` boolean；`counts{stages,reviews,log,requirements}`（合并后目标分片最终计数，键序固定）；`removed` = 预演恒 `[]`、真实执行为 `from` | 恒在（REQ-087；6 键固定序）。拒绝走 envelope（`schemaVersion,error`）+ exit 1 且零写盘：`INVALID_ARGUMENT`（缺 `--into` / 版本非法 / `from==into`）/ `NO_INIT` / `ARCHIVE_NOT_FOUND`（`detail={version,role}`）/ `ARCHIVE_SHARD_CORRUPT`（`detail={version,role,issue}`）/ `ARCHIVE_ID_CONFLICT`（`detail={kind,id,source,into}`）；`--dry-run` 成功零写盘（不 save / 不写分片 / 不删 / 不记日志）；写序「save() → 写目标分片 → 删源分片」 |
 
 **登记类别**：恒在键 / 条件出现键 / 文档形态变体三类，测试断言须与类别一致。
 
@@ -240,9 +244,11 @@ typeof doc.error === 'string'  → legacy
 
 26. **v1.6.6 / REQ-078：新增出口 #54 `archive delete`**——误归档版本的正规删除入口（与 `flow archive <version>` 创建对称：同路径单点 `getArchiveFilePath`、同归档锁 `flow-archive`、同 `save()` 原子写 + `.bak`），4 键固定序 `schemaVersion,version,removed,path`；拒绝时末位条件键 `reason`（五值域）并 exit 1（置 `process.exitCode` 后 return）；`--dry-run` 免 `--confirm`、零写盘且输出 `removed:false` 无 `reason`；`--confirm <version>` 取**版本回显字符串**；**写序固定「先 `save()`（索引移除 + `archive_delete` 审计）后删分片」**；四类硬拒绝（`ARCHIVE_NOT_FOUND` / `ARCHIVE_STAGE_ACTIVE` / `ARCHIVE_STAGE_UNFINISHED` / `ARCHIVE_BLOCKING_REVIEW`）一律零写盘，第 26~29 行错误码由本需求增补；DSH 侧只扩 `feel_archive` 的 action（`delete`）与参数（`confirm`），**不新增工具**（仍 15）；既有 53 个出口字段键集/键序/类型**零改动**。详见 §5 #54 与 §17.7。
 
+27. **REQ-087：新增出口 #55 `archive merge`**——未发布分片并入目标分片的唯一入口（`src/commands/archive.ts` 子命令；纯函数 `src/core/flow-archive/archive-merge.ts`；严格读 `readArchiveShardStrict`），6 键固定序 `schemaVersion,into,from,dryRun,counts,removed`；合并 `stages` / `requirements` / `reviews` / `log`，更新 `meta.archived_versions`（去掉被并版本、保留目标），删除被并分片，`flow.json.log` 追加 `archive_merge`；拒绝走 envelope（`ARCHIVE_NOT_FOUND` / `ARCHIVE_SHARD_CORRUPT` / `ARCHIVE_ID_CONFLICT` / `INVALID_ARGUMENT` / `NO_INIT`）且零写盘；新增错误码第 27~28 行；DSH 侧只扩 `feel_archive` 的 action（`merge`）与参数（`from` / `into`），**不新增工具**（仍 15）；既有 54 个出口字段键集/键序/类型**零改动**。详见 §5 #55 与 §17.8。
+
 ## §7 计数口径
 
-- **成功 JSON 出口 = 54 个**（flow 16 + req 11 + instructions 1 + setup 1 + stage 1 + knowledge 4 + config 3 + view 1 + plan 2 + project 1 + archive 2 + model 2 + lint 5 + roadmap 1 + dashboard 1 + dev 1 + test 1）。
+- **成功 JSON 出口 = 55 个**（flow 16 + req 11 + instructions 1 + setup 1 + stage 1 + knowledge 4 + config 3 + view 1 + plan 2 + project 1 + archive 3 + model 2 + lint 5 + roadmap 1 + dashboard 1 + dev 1 + test 1）。
   - flow 16 = `status,overview,current,metrics,phases,mode,ops list,archive,archive list,archive show,health,next,recover,checkpoint list,log,retry`。
   - req 11 = `list,show,split,board,next,release-check,body,claim,advance,complete,plan`（v1.6.1 / REQ-063 新增 claim / advance / complete；REQ-064 新增 plan）。
   - lint 5 = `i18n,kb,req,fill,adherence`（v1.6.1 / REQ-066 新增 adherence）。
@@ -256,10 +262,11 @@ typeof doc.error === 'string'  → legacy
   - v1.6.5 新增 1 个：#52 `config unset`（config 分项 2 → 3）。
   - v1.6.6 / REQ-077 新增 1 个：#53 `test plan`（test 分项 0 → 1）。
   - v1.6.6 / REQ-078 新增 1 个：#54 `archive delete`（archive 分项 1 → 2）。
+  - REQ-087 新增 1 个：#55 `archive merge`（archive 分项 2 → 3）。
 - `flow advance --json` 为**错误封装开关**：成功输出保持人类文本，不计入成功出口。
-- 注册的 `--json` 选项数为 **55**（54 成功出口 + 1 错误模式开关 `flow advance --json`）；「注册选项数」与「成功出口数」不得混用。`lint i18n` / `lint kb` / `lint req` / `lint fill` / `lint adherence` 为五个独立 Commander 子命令，各计 1。
-- 三处对齐：源码 `option('--json'` 去重计数 55 / 本文件 54+55 / `test/cli/json-contract.test.ts` 用例 #1~#41、#45~#52、#54（**#42 在 `req.test.ts`、#43 在 `dashboard.test.ts`、#44 在 `dev.test.ts`、#53 在 `test/core/test-impact.test.ts`、#54 的 CLI 主承载在 `test/commands/archive.test.ts`**）；`test/commands/knowledge.test.ts` 计数用例 = 55/54。
-- **--version --json（§6.6）为顶层成功 JSON 形态（三键），不计入 54 个成功出口、也不计入 55 个注册选项（非 Commander 选项）；验收单列。**
+- 注册的 `--json` 选项数为 **56**（55 成功出口 + 1 错误模式开关 `flow advance --json`）；「注册选项数」与「成功出口数」不得混用。`lint i18n` / `lint kb` / `lint req` / `lint fill` / `lint adherence` 为五个独立 Commander 子命令，各计 1。
+- 三处对齐：源码 `option('--json'` 去重计数 56 / 本文件 55+56 / `test/cli/json-contract.test.ts` 用例 #1~#41、#45~#52、#54、#55（**#42 在 `req.test.ts`、#43 在 `dashboard.test.ts`、#44 在 `dev.test.ts`、#53 在 `test/core/test-impact.test.ts`、#54/#55 的 CLI 主承载在 `test/commands/archive.test.ts`**）；`test/commands/knowledge.test.ts` 计数用例 = 56/55。
+- **--version --json（§6.6）为顶层成功 JSON 形态（三键），不计入 55 个成功出口、也不计入 56 个注册选项（非 Commander 选项）；验收单列。**
 
 ## §8 迁移边界
 
@@ -593,3 +600,13 @@ typeof doc.error === 'string'  → legacy
 - **`--json` 选项位置（Commander 14 实测）**：父子同名 `--json` / `--force` 写在 `delete` 之后时由**父命令**消费（子命令 `opts` 为 `undefined`），因此命令层一律取「子命令 === true || 父命令 === true」；`--confirm` / `--dry-run` 只声明在子命令上。两种位置行为一致，测试 ⑬ 覆盖。
 - **零写盘证明**：`--dry-run` 与四类拒绝均不 `save()`、不 appendLog、不删分片；测试断言 `flow.json` 前后 sha256 相等 + 分片内容逐字不变 + `log[]` 长度不变。
 - **回滚**：误删可用 `flow.json.bak`（删除前旧版本，仍登记被删版本）恢复索引，再 `flow archive <version>` 重建分片；或从 git 历史恢复 `.openfeel/flow-archive/<version>.json`。
+
+### §17.8 #55 `archive merge`（REQ-087）
+
+- **命令面**：`openfeel archive merge <from...> --into <version> [--dry-run] [--json]`（`src/commands/archive.ts` 子命令；纯函数 `src/core/flow-archive/archive-merge.ts`；严格读原语 `readArchiveShardStrict`）。
+- **顶层键序**：恒 6 键 `schemaVersion,into,from,dryRun,counts,removed`；`counts` 键序固定 `stages,reviews,log,requirements`（合并后目标分片最终计数）；`from` = 去重保序后的源版本数组；`removed` 预演恒 `[]`、真实执行为 `from`。
+- **合并语义**：`stages` 目标键在前 + 源分片按 CLI 顺序追加（保留历史 stage 键名）；`requirements` / `reviews` / `log` 顺序拼接；需求的 `target_version` 等字段不改写；`meta.archived_versions` 去掉 from、保留 into；flow log 追加 `{action:'archive_merge', detail:{into,from,stages,reviews,log,requirements}}`；删除被并分片。
+- **拒绝（envelope，exit 1，零写盘）**：`INVALID_ARGUMENT`（缺 `--into` `detail={field:'into'}` / 版本非法 `detail={field,input}` / `from==into` `detail={field:'from',into,version}`）→ `NO_INIT`（`detail={into}`）→ `ARCHIVE_NOT_FOUND`（`detail={version,role:'into'|'from'}`）→ `ARCHIVE_SHARD_CORRUPT`（`detail={version,role,issue}`，issue ∈ `parse`/`not-object`/`version-mismatch`/`shape`）→ `ARCHIVE_ID_CONFLICT`（`detail={kind,id,source,into}`）。ID 冲突检测顺序固定：按 `from` 传入顺序，逐源 stage → requirement → review。
+- **写序（事务不变量）**：① 内存 `removeArchivedVersion`（逐个 from）+ `addArchivedVersion`（into）+ `appendLog` → ② `save()`（原子写 + `.bak`）→ ③ `writeArchiveFile`（合并后的目标分片）→ ④ 逐个 `deleteArchiveFile`（源分片）。② 并发冲突 → exit 2（分片零改，可重试）；② 其它失败 → `INTERNAL_ERROR`/3；③ 失败 → `ARCHIVE_WRITE_FAILED`/internal/3（索引已收敛，直接重跑 merge 收敛）；④ 失败 → `ARCHIVE_WRITE_FAILED`/internal/3（索引已收敛、目标已合并，用 `archive delete <v> --force --confirm <v>` 清理残留分片）。
+- **`--json` 选项位置**：父子同名 `--json` 写在 `merge` 之后由父命令消费，命令层取「子命令 === true || 父命令 === true」；`--into` / `--dry-run` 只声明在子命令上。
+- **零写盘证明**：`--dry-run` 与全部拒绝路径均不 `save()`、不 appendLog、不写/不删分片；测试断言 `flow.json` 与全部分片 sha256 不变 + 无 `archive_merge` 日志。

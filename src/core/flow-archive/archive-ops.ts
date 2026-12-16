@@ -13,6 +13,7 @@ import { versionOfStageId } from './grouping.js';
 import type { FlowData, MetaPhase } from '../flow-manager.js';
 import { REQ_ID_PATTERN, type RequirementData } from '../req/types.js';
 import type { ArchiveFile } from './archive-file.js';
+import { validateArchiveShardShape, type ArchiveShardShapeIssue } from './archive-merge.js';
 
 /** 归档写盘锁名（独立于 flow 锁；锁文件落 .openfeel/tmp/locks/flow-archive.lock） */
 const ARCHIVE_LOCK_NAME = 'flow-archive';
@@ -183,6 +184,39 @@ function withCountsFallback(file: ArchiveFile): ArchiveFile {
       ...(requirements === undefined ? {} : { requirements: requirements.length }),
     },
   };
+}
+
+/** 严格读结果（REQ-087）：缺失与损坏可区分；损坏附带原因（供命令层 detail 使用） */
+export type ArchiveShardStrictReadResult =
+  | { status: 'ok'; file: ArchiveFile }
+  | { status: 'missing' }
+  | { status: 'corrupt'; issue: 'parse' | ArchiveShardShapeIssue };
+
+/**
+ * 严格读取归档分片（REQ-087；`archive merge` 专用，既有宽容读原语行为零改）。
+ * - 版本非法（防御）或文件不存在 → `missing`；
+ * - 读文件 / JSON.parse 抛错，或形态校验失败 → `corrupt`；
+ * - 合法 → `ok` + 原始 `file`（**不**经 `withCountsFallback` 注入默认结构）。
+ */
+export function readArchiveShardStrict(projectPath: string, version: string): ArchiveShardStrictReadResult {
+  if (!isValidArchiveVersion(version)) {
+    return { status: 'missing' };
+  }
+  const filePath = getArchiveFilePath(projectPath, version);
+  if (!existsSync(filePath)) {
+    return { status: 'missing' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(filePath, 'utf-8')) as unknown;
+  } catch {
+    return { status: 'corrupt', issue: 'parse' };
+  }
+  const shape = validateArchiveShardShape(version, parsed);
+  if (!shape.ok) {
+    return { status: 'corrupt', issue: shape.issue };
+  }
+  return { status: 'ok', file: shape.file };
 }
 
 /**

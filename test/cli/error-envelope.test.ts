@@ -117,9 +117,9 @@ describe('错误层（stage-95 op-002）', () => {
     return JSON.parse(logMock.mock.calls[logMock.mock.calls.length - 1][0] as string) as Record<string, unknown>;
   }
 
-  // ── 1：26 行映射表逐行断言 ──
+  // ── 1：28 行映射表逐行断言 ──
 
-  it('① 映射表：26 行、code 唯一、逐行 code/kind/exitCode 与契约 §3 一致', () => {
+  it('① 映射表：28 行、code 唯一、逐行 code/kind/exitCode 与契约 §3 一致', () => {
     const expected: Array<[string, string, number]> = [
       ['NO_INIT', 'refusal', 1],
       ['INVALID_ARGUMENT', 'refusal', 1],
@@ -153,9 +153,12 @@ describe('错误层（stage-95 op-002）', () => {
       ['ARCHIVE_STAGE_ACTIVE', 'refusal', 1],
       ['ARCHIVE_STAGE_UNFINISHED', 'refusal', 1],
       ['ARCHIVE_BLOCKING_REVIEW', 'refusal', 1],
+      // REQ-087：archive merge 的两类拒绝（分片损坏 → ID 冲突）
+      ['ARCHIVE_SHARD_CORRUPT', 'refusal', 1],
+      ['ARCHIVE_ID_CONFLICT', 'refusal', 1],
     ];
-    expect(CLI_ERROR_TABLE).toHaveLength(26);
-    expect(new Set(CLI_ERROR_TABLE.map((r) => r.code)).size).toBe(26);
+    expect(CLI_ERROR_TABLE).toHaveLength(28);
+    expect(new Set(CLI_ERROR_TABLE.map((r) => r.code)).size).toBe(28);
     expect(CLI_ERROR_TABLE.map((r) => [r.code, r.kind, r.exitCode])).toEqual(expected);
     // 码表键与 code 字段一致（防字符串漂移）
     for (const [key, spec] of Object.entries(CLI_ERROR_CODES)) {

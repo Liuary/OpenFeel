@@ -400,6 +400,22 @@ async function main() {
     assert(tools.length === 15, `工具数应保持 15，实际 ${tools.length}`);
   });
 
+  await check('REQ-087：feel_archive 扩 merge（工具数仍 15）', () => {
+    const archiveTool = tools.find((tool) => tool.name === 'feel_archive');
+    assert(archiveTool, '缺少 feel_archive 工具');
+    const actions = archiveTool.parameters.properties.action.enum;
+    assert(actions.includes('merge'), 'feel_archive.action 缺枚举值 merge');
+    assert(
+      archiveTool.parameters.properties.from?.type === 'array'
+        && archiveTool.parameters.properties.from?.items?.type === 'string',
+      'feel_archive.from 应为 array<string>',
+    );
+    assert(archiveTool.parameters.properties.into?.type === 'string', 'feel_archive.into 应为 string');
+    assert(/action=merge/.test(archiveTool.description ?? ''), 'feel_archive.description 应提到 action=merge');
+    // 只扩 action 与参数，**不新增工具**（工具数仍 15）
+    assert(tools.length === 15, `工具数应保持 15，实际 ${tools.length}`);
+  });
+
   await check('v1.6.0 / REQ-055+REQ-059：feel_dev 与 feel_req action=body 参数合法', () => {
     const devTool = tools.find((tool) => tool.name === 'feel_dev');
     assert(devTool, '缺少 feel_dev 工具');

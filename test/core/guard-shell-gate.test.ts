@@ -317,6 +317,20 @@ describe('openfeel 写子命令判定（v1.6.8 / REQ-079 逃生口一）', () =>
     expect(lines[0].reason).not.toBe('shell-no-write');
   });
 
+  it('archive merge（含 --dry-run）→ openfeel-write deny（REQ-087 执行通道约束）', () => {
+    for (const command of [
+      'openfeel archive merge v1.6.7 v1.6.8 v1.6.9 --into v1.6.6',
+      'openfeel archive merge v1.6.7 --into v1.6.6 --dry-run',
+      'node bin/openfeel.js archive merge v1.6.7 --into v1.6.6 --json',
+    ]) {
+      const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+      expect(typeof guard(shellExecution(cwd, command)), command).toBe('string');
+      const row = auditLines(cwd).at(-1);
+      expect(row?.kind, command).toBe('openfeel-write');
+      expect(row?.reason, command).toBe('shell-openfeel-write');
+    }
+  });
+
   it('裸 openfeel 三载体同判定：archive delete / config set / update 都是 openfeel-write', () => {
     for (const command of [
       'openfeel archive delete v1.7.0 --confirm v1.7.0',

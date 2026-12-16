@@ -11,14 +11,19 @@ import { withSchemaVersion, emitJson } from './shared/json-output.js';
 import { failRefusal, failInternal, failCli, handleConcurrentConflict } from './shared/errors.js';
 import { FlowManager, isFlowConcurrentError } from '../core/flow-manager.js';
 import {
+  addArchivedVersion,
   deleteArchiveFile,
   getArchiveFilePath,
   maxRequirementSeq,
   normalizeArchiveVersion,
   readArchiveFile,
+  readArchiveShardStrict,
   removeArchivedVersion,
+  writeArchiveFile,
 } from '../core/flow-archive/archive-ops.js';
 import { evaluateArchiveDelete, type ArchiveDeleteReason } from '../core/flow-archive/archive-delete.js';
+import { mergeArchiveShards } from '../core/flow-archive/archive-merge.js';
+import type { ArchiveFile } from '../core/flow-archive/archive-file.js';
 import { raiseRequirementSeqFloor } from '../core/req/requirement-ops.js';
 
 export function registerArchiveCommand(program: Command): void {
@@ -306,5 +311,247 @@ export function registerArchiveCommand(program: Command): void {
         return;
       }
       console.log(t('archive.delete.okTmpl', lang, { version }));
+    });
+
+  // openfeel archive merge <from...> --into <version> — 未发布分片并入目标分片（REQ-087）
+  // 写序固定「先 save()（索引收敛 + 审计落盘）→ 写目标分片 → 删源分片」；拒绝一律零写盘。
+  archiveCmd
+    .command('merge <from...>')
+    .description(t('help.archive.merge', getCliLang(process.cwd())))
+    .option('--into <version>', t('help.archive.merge.into', getCliLang(process.cwd())))
+    .option('--dry-run', t('help.archive.merge.dryRun', getCliLang(process.cwd())))
+    .option('--json', t('help.archive.merge.json', getCliLang(process.cwd())))
+    .action(function (
+      this: Command,
+      fromInputs: string[],
+      options: { into?: string; dryRun?: boolean; json?: boolean },
+    ) {
+      const projectPath = process.cwd();
+      const lang = getCliLang(projectPath);
+      // 父子同名 `--json` 合并判定（同 delete：Commander 14 子命令之后的同名选项由父命令消费）
+      const parentOpts = (this.parent?.opts() ?? {}) as { json?: boolean };
+      const asJson = options.json === true || parentOpts.json === true;
+      const dryRun = options.dryRun === true;
+
+      // ① --into 必需（缺失/空 → INVALID_ARGUMENT）
+      if (options.into === undefined || options.into.trim() === '') {
+        const message = t('archive.merge.intoRequiredTmpl', lang);
+        failRefusal({
+          code: 'INVALID_ARGUMENT',
+          message,
+          detail: { field: 'into' },
+          stderrLines: [message],
+        });
+        return;
+      }
+      // ② 版本归一（into 与每个 from；任一非法 → INVALID_ARGUMENT）
+      const into = normalizeArchiveVersion(options.into);
+      if (!into) {
+        const message = t('flow.archive.invalidVersionTmpl', lang, { input: options.into });
+        failRefusal({
+          code: 'INVALID_ARGUMENT',
+          message,
+          detail: { field: 'into', input: options.into },
+          stderrLines: [message],
+        });
+        return;
+      }
+      const rawFrom: string[] = [];
+      for (const input of fromInputs) {
+        const normalized = normalizeArchiveVersion(input);
+        if (!normalized) {
+          const message = t('flow.archive.invalidVersionTmpl', lang, { input });
+          failRefusal({
+            code: 'INVALID_ARGUMENT',
+            message,
+            detail: { field: 'from', input },
+            stderrLines: [message],
+          });
+          return;
+        }
+        rawFrom.push(normalized);
+      }
+      // ③ from 按首次出现去重保序；含 into（from==into）→ INVALID_ARGUMENT
+      const fromVersions: string[] = [];
+      for (const version of rawFrom) {
+        if (!fromVersions.includes(version)) {
+          fromVersions.push(version);
+        }
+      }
+      if (fromVersions.includes(into)) {
+        const message = t('archive.merge.sameVersionTmpl', lang, { into, version: into });
+        failRefusal({
+          code: 'INVALID_ARGUMENT',
+          message,
+          detail: { field: 'from', into, version: into },
+          stderrLines: [message],
+        });
+        return;
+      }
+      // ④ 加载 flow.json（未初始化 → NO_INIT）
+      const mgr = new FlowManager(projectPath);
+      if (!mgr.isLoaded()) {
+        const message = t('common.errorNoInit', lang);
+        failRefusal({
+          code: 'NO_INIT',
+          message,
+          detail: { into },
+          stderrLines: [message],
+        });
+        return;
+      }
+      // ⑤ 严格读分片（into → from CLI 顺序）：missing → ARCHIVE_NOT_FOUND；corrupt → ARCHIVE_SHARD_CORRUPT
+      const shards: Array<{ version: string; role: 'into' | 'from'; file: ArchiveFile }> = [];
+      const roles: Array<[string, 'into' | 'from']> = [[into, 'into']];
+      for (const version of fromVersions) {
+        roles.push([version, 'from']);
+      }
+      for (const [version, role] of roles) {
+        const read = readArchiveShardStrict(projectPath, version);
+        if (read.status === 'missing') {
+          const message = t('archive.merge.notFoundTmpl', lang, { version, role });
+          failRefusal({
+            code: 'ARCHIVE_NOT_FOUND',
+            message,
+            detail: { version, role },
+            stderrLines: [message],
+          });
+          return;
+        }
+        if (read.status === 'corrupt') {
+          const message = t('archive.merge.corruptTmpl', lang, { version, role, issue: read.issue });
+          failRefusal({
+            code: 'ARCHIVE_SHARD_CORRUPT',
+            message,
+            detail: { version, role, issue: read.issue },
+            stderrLines: [message],
+          });
+          return;
+        }
+        shards.push({ version, role, file: read.file });
+      }
+      // ⑥ 合并 + 冲突检测（stage / requirement / review → ARCHIVE_ID_CONFLICT）
+      const targetShard = shards[0];
+      const sourceShards = shards.slice(1).map((shard) => ({ version: shard.version, file: shard.file }));
+      const merged = mergeArchiveShards({ into, target: targetShard.file, sources: sourceShards });
+      if (!merged.ok) {
+        const { kind, id, source, into: conflictInto } = merged.conflict;
+        const message = t('archive.merge.conflictTmpl', lang, { kind, id, source, into: conflictInto });
+        failRefusal({
+          code: 'ARCHIVE_ID_CONFLICT',
+          message,
+          detail: { kind, id, source, into: conflictInto },
+          stderrLines: [message],
+        });
+        return;
+      }
+      const counts = merged.counts;
+      const requirementsCount = counts.requirements ?? 0;
+
+      // ⑦ dry-run：全部校验已过 → 只输出预览，零写盘（不 save / 不写分片 / 不删 / 不记日志）
+      if (dryRun) {
+        if (asJson) {
+          emitJson(withSchemaVersion({
+            into,
+            from: fromVersions,
+            dryRun: true,
+            counts,
+            removed: [],
+          }));
+          return;
+        }
+        console.log(t('archive.merge.dryRunTmpl', lang, {
+          into,
+          from: fromVersions.join(', '),
+          stages: String(counts.stages),
+          reviews: String(counts.reviews),
+          log: String(counts.log),
+          requirements: String(requirementsCount),
+        }));
+        return;
+      }
+
+      // ⑧ 写序①：内存索引收敛（去 from、保 into）+ 审计日志 + save()（原子写 + .bak）
+      try {
+        const data = mgr.getData()!;
+        for (const version of fromVersions) {
+          removeArchivedVersion(data, version);
+        }
+        addArchivedVersion(data, into);
+        mgr.appendLog({
+          time: '',
+          agent: 'cli',
+          action: 'archive_merge',
+          detail: {
+            into,
+            from: fromVersions,
+            stages: counts.stages,
+            reviews: counts.reviews,
+            log: counts.log,
+            requirements: requirementsCount,
+          },
+        });
+        mgr.save();
+      } catch (err) {
+        if (isFlowConcurrentError(err)) {
+          handleConcurrentConflict(err, lang); // exit 2（分片零改，源分片仍在，可重试）
+          return;
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        failInternal(err, { stderrLines: [t('common.errorTmpl', lang, { msg })] });
+        return;
+      }
+
+      // ⑨ 写序②：写合并后的目标分片（失败 → 索引已收敛，直接重跑 merge 收敛）
+      try {
+        writeArchiveFile(projectPath, merged.file);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const message = t('archive.merge.writeFailedTmpl', lang, { into, msg });
+        failCli({
+          code: 'ARCHIVE_WRITE_FAILED',
+          message,
+          detail: { into },
+          stderrLines: [message],
+        });
+        return;
+      }
+
+      // ⑩ 写序③：逐个删除源分片（失败 → 索引已收敛、目标已合并，提示用 archive delete 清理残留）
+      for (const version of fromVersions) {
+        try {
+          deleteArchiveFile(projectPath, version);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          const message = t('archive.merge.shardDeleteFailedTmpl', lang, { into, version, msg });
+          failCli({
+            code: 'ARCHIVE_WRITE_FAILED',
+            message,
+            detail: { into, version },
+            stderrLines: [message],
+          });
+          return;
+        }
+      }
+
+      // ⑪ 成功输出（JSON 固定键序：schemaVersion,into,from,dryRun,counts,removed）
+      if (asJson) {
+        emitJson(withSchemaVersion({
+          into,
+          from: fromVersions,
+          dryRun: false,
+          counts,
+          removed: fromVersions,
+        }));
+        return;
+      }
+      console.log(t('archive.merge.okTmpl', lang, {
+        into,
+        from: fromVersions.join(', '),
+        stages: String(counts.stages),
+        reviews: String(counts.reviews),
+        log: String(counts.log),
+        requirements: String(requirementsCount),
+      }));
     });
 }

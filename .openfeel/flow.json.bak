@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-19T09:27:58.195Z",
-    "revision": 2901,
+    "updated": "2026-12-19T15:52:56.653Z",
+    "revision": 2928,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -64,9 +64,9 @@
     "last_req_seq": 89
   },
   "pipeline": {
-    "phase": "done",
+    "phase": "active",
     "current": {
-      "stage": "",
+      "stage": "v1.6.8-stage-145",
       "op": ""
     },
     "retry": 0
@@ -79,32 +79,6 @@
       "deps": [],
       "ops": {},
       "workflow_mode": "full",
-      "requirements": [
-        {
-          "id": "REQ-082",
-          "order": 0
-        },
-        {
-          "id": "REQ-083",
-          "order": 1
-        },
-        {
-          "id": "REQ-084",
-          "order": 2
-        },
-        {
-          "id": "REQ-085",
-          "order": 3
-        },
-        {
-          "id": "REQ-086",
-          "order": 4
-        },
-        {
-          "id": "REQ-087",
-          "order": 5
-        }
-      ],
       "stats": {
         "start_time": "2026-12-14T16:23:19.669Z",
         "end_time": "2026-12-16T15:47:10.120Z",
@@ -119,165 +93,51 @@
         "evidence": "npx vitest run --maxWorkers=4 (115 files/2907 passed, exit 0); node dsh/test/guard.js (220/220, exit 0); node bin/openfeel.js lint i18n (1399 keys, exit 0); node bin/openfeel.js flow health --json (ok:true, 9/9 pass, exit 0); stage summary .openfeel/log/archive-v1.6.10-stage-143.md",
         "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
       }
-    }
-  },
-  "reviews": [],
-  "log": [
-    {
-      "time": "2026-12-10T15:25:25.543Z",
-      "agent": "cli",
-      "action": "requirement_add",
-      "detail": {
-        "id": "REQ-075",
-        "title": "B1 模式裁决反转：req.workflow_mode &gt; status.md &gt; config + stage status 字段修正"
-      }
     },
-    {
-      "time": "2026-12-10T15:25:25.543Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.8.0-stage-139",
-        "requirementId": "REQ-075",
-        "action": "link"
-      }
-    },
-    {
-      "time": "2026-12-10T15:25:32.905Z",
-      "agent": "cli",
-      "action": "requirement_add",
-      "detail": {
-        "id": "REQ-076",
-        "title": "B2 收口幂等 + 可重放验证证据 + STAGE_PLAN 门收窄"
-      }
-    },
-    {
-      "time": "2026-12-10T15:25:32.905Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.8.0-stage-139",
-        "requirementId": "REQ-076",
-        "action": "link"
-      }
-    },
-    {
-      "time": "2026-12-10T15:25:35.892Z",
-      "agent": "cli",
-      "action": "requirement_add",
-      "detail": {
-        "id": "REQ-077",
-        "title": "B3 守卫降噪 + 影响面回归选择 + 派发回报契约"
-      }
-    },
-    {
-      "time": "2026-12-10T15:25:35.892Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.8.0-stage-139",
-        "requirementId": "REQ-077",
-        "action": "link"
-      }
-    },
-    {
-      "time": "2026-12-10T15:28:02.977Z",
-      "agent": "cli",
-      "action": "requirement_claim",
-      "detail": {
-        "id": "REQ-075",
-        "owner": "Liuary"
-      }
-    },
-    {
-      "time": "2026-12-10T15:28:05.758Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.8.0-stage-139",
-        "from": "plan_pending",
-        "to": "plan_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
-    },
-    {
-      "time": "2026-12-10T15:28:05.777Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.8.0-stage-139",
-        "from": "plan_passed",
-        "to": "scheme_pending",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-10T15:28:05.793Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.8.0-stage-139",
-        "from": "scheme_pending",
-        "to": "scheme_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-10T15:28:05.813Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.8.0-stage-139",
-        "from": "scheme_passed",
-        "to": "exec_running",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-10T16:00:27.020Z",
-      "agent": "cli",
-      "action": "requirement_review",
-      "detail": {
-        "id": "REQ-075",
-        "result": "pass",
-        "by": "reviewer-b1",
-        "independent": true
-      }
-    },
-    {
-      "time": "2026-12-10T16:00:36.701Z",
-      "agent": "cli",
-      "action": "requirement_verification",
-      "detail": {
-        "id": "REQ-075",
+    "v1.6.8-stage-145": {
+      "name": "v1.6.8-stage-145",
+      "phase": "archiving",
+      "status": "archiving",
+      "deps": [],
+      "ops": {},
+      "workflow_mode": "full",
+      "requirements": [
+        {
+          "id": "REQ-089",
+          "order": 0
+        }
+      ],
+      "stats": {
+        "start_time": "2026-12-19T09:35:59.213Z",
+        "end_time": "",
+        "duration_ms": 0
+      },
+      "verification": {
         "result": "pass",
         "kind": "test",
-        "by": "reviewer-b1"
+        "by": "tester-release-gate",
+        "at": "2026-12-19T15:52:56.652Z",
+        "note": "阶段 v1.6.8-stage-145（REQ-089 发布闸放宽）验证通过：独立复核两轮 PASS（REV-001 修复并关闭）；独立 tester 门禁全绿：guard 230/230、vitest 115 文件/2914 用例、tsc、i18n 1399、health 10/10、build exit 0；开发提交 e717d837 已推送 origin/master（未改版本、未发布）。",
+        "evidence": "node dsh/test/guard.js 230/230 exit 0; npx vitest run --maxWorkers=4 115 files / 2914 tests exit 0; npx tsc --noEmit exit 0; openfeel lint i18n 1399 keys exit 0; flow health ok 10/10; npm run build exit 0; git push e1c2ca27..e717d837; commit e717d837fbafaaf041fe5c3d6c95ffaf6ff1b0ec (10 files)",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
       }
-    },
+    }
+  },
+  "reviews": [
     {
-      "time": "2026-12-10T16:00:52.193Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-075",
-        "from": "draft",
-        "to": "scheduled"
-      }
-    },
-    {
-      "time": "2026-12-10T16:00:52.193Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-075",
-        "from": "scheduled",
-        "to": "in_progress"
-      }
-    },
+      "id": "REV-001",
+      "op": "v1.6.8-stage-145",
+      "stage": "v1.6.8-stage-145",
+      "status": "closed",
+      "priority": "medium",
+      "title": "REQ-089 发布窗口 allow 被 node 连写选项借道（--require=/--import=/-r./--eval=/--loader= 在脚本前出现仍被当 exact allow）",
+      "filed_by": "cli",
+      "filed_at": "2026-12-19T09:58:22.503Z",
+      "canAutoFix": false,
+      "blocking": true
+    }
+  ],
+  "log": [
     {
       "time": "2026-12-10T16:00:52.193Z",
       "agent": "cli",
@@ -2089,6 +1949,303 @@
         "log": 13,
         "requirements": 2
       }
+    },
+    {
+      "time": "2026-12-19T09:28:26.997Z",
+      "agent": "cli",
+      "action": "requirement_link",
+      "detail": {
+        "stage": "v1.6.10-stage-143",
+        "requirementId": null,
+        "action": "unlink"
+      }
+    },
+    {
+      "time": "2026-12-19T09:30:44.427Z",
+      "agent": "cli",
+      "action": "register_stage",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "deps": []
+      }
+    },
+    {
+      "time": "2026-12-19T09:30:46.642Z",
+      "agent": "cli",
+      "action": "requirement_claim",
+      "detail": {
+        "id": "REQ-089",
+        "owner": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-19T09:30:48.862Z",
+      "agent": "cli",
+      "action": "requirement_link",
+      "detail": {
+        "stage": "v1.6.8-stage-145",
+        "requirementId": "REQ-089",
+        "action": "link"
+      }
+    },
+    {
+      "time": "2026-12-19T09:35:59.208Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "plan_pending",
+        "to": "plan_review",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "time": "2026-12-19T09:36:01.808Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "plan_review",
+        "to": "plan_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T09:36:06.952Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "plan_passed",
+        "to": "scheme_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T09:36:09.850Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "scheme_pending",
+        "to": "scheme_review",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T09:36:12.591Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "scheme_review",
+        "to": "scheme_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T09:36:16.041Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "scheme_passed",
+        "to": "exec_running",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T09:49:43.344Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "exec_running",
+        "to": "review_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T09:58:24.500Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "review_pending",
+        "to": "review_failed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T09:59:54.440Z",
+      "agent": "flow-manager",
+      "action": "reset_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "review_failed",
+        "to": "exec_running",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T10:24:39.384Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "exec_running",
+        "to": "review_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T10:30:52.097Z",
+      "agent": "openfeel-reviewer",
+      "action": "review_accept",
+      "detail": {
+        "reviewId": "REV-001"
+      }
+    },
+    {
+      "time": "2026-12-19T10:30:53.555Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-089",
+        "result": "pass",
+        "by": "reviewer-release-gate",
+        "independent": true
+      }
+    },
+    {
+      "time": "2026-12-19T10:30:56.747Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "review_pending",
+        "to": "review_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T10:30:59.791Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "review_passed",
+        "to": "test_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T10:35:57.832Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-089",
+        "result": "pass",
+        "kind": "test",
+        "by": "tester-release-gate"
+      }
+    },
+    {
+      "time": "2026-12-19T10:36:04.181Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-089",
+        "from": "draft",
+        "to": "scheduled"
+      }
+    },
+    {
+      "time": "2026-12-19T10:36:07.338Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-089",
+        "from": "scheduled",
+        "to": "in_progress"
+      }
+    },
+    {
+      "time": "2026-12-19T10:36:10.402Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-089",
+        "from": "in_progress",
+        "to": "review_pending"
+      }
+    },
+    {
+      "time": "2026-12-19T10:36:13.882Z",
+      "agent": "cli",
+      "action": "requirement_plan_unstamped",
+      "detail": {
+        "id": "REQ-089",
+        "from": "review_pending",
+        "to": "done",
+        "plan_unstamped": true
+      }
+    },
+    {
+      "time": "2026-12-19T10:36:13.882Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-089",
+        "from": "review_pending",
+        "to": "done"
+      }
+    },
+    {
+      "time": "2026-12-19T10:36:16.767Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "test_pending",
+        "to": "test_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T15:52:51.929Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-145",
+        "from": "test_passed",
+        "to": "archiving",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-19T15:52:56.653Z",
+      "agent": "cli",
+      "action": "stage_verification",
+      "detail": {
+        "stage": "v1.6.8-stage-145",
+        "result": "pass",
+        "kind": "test",
+        "by": "tester-release-gate"
+      }
     }
   ],
   "requirements": [
@@ -2464,13 +2621,32 @@
     {
       "id": "REQ-089",
       "title": "发布闸回归克制本意：agent 在用户授权的发布窗口内可自动 bump/push（替换 human-only 硬拒）",
-      "status": "draft",
+      "status": "done",
       "created_at": "2026-12-19T09:19:13.586Z",
-      "updated_at": "2026-12-19T09:19:13.586Z",
+      "updated_at": "2026-12-19T10:36:13.882Z",
       "target_version": "v1.6.8",
       "priority": "P1",
       "workflow_mode": "full",
-      "body_path": ".openfeel/requirements/REQ-089.md"
+      "body_path": ".openfeel/requirements/REQ-089.md",
+      "owner": "Liuary",
+      "claimed_at": "2026-12-19T09:30:46.642Z",
+      "review": {
+        "result": "pass",
+        "by": "reviewer-release-gate",
+        "at": "2026-12-19T10:30:53.555Z",
+        "note": "独立复核两轮：首轮 FAIL 抓出 REV-001（node joined 选项借道窗口 allow），executor 修复后复审 PASS。修复后实测：窗口内仅仓库自身 scripts/release.mjs 干净单条真实 bump allow（审计 shell-release-bump-window/kind=release-bump），joined/--%/--/空格选项、前导赋值、env/sudo 等一律 deny；dry-run 带脚本前选项/前缀赋值不再 allowlist；窗口外全相位 deny；publish/tag/commit-archive/push 优先硬拒；普通 git push 可用。独立复跑 guard 230/230、vitest guard-shell-gate 44 + release 37、dsh-guard-suite 50.7s 通过、tsc/i18n/health 全绿；临时副本 4 项反向变异全部真红。已关闭 REV-001。",
+        "independent": true,
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "test",
+        "by": "tester-release-gate",
+        "at": "2026-12-19T10:35:57.832Z",
+        "note": "独立测试通过（v1.6.7 工作区，未发布）：node dsh/test/guard.js 230/230 exit 0；npx vitest run --maxWorkers=4 115 files / 2914 tests passed exit 0（复跑消除 Vitest worker RPC 超时环境性 flake）；npx tsc --noEmit exit 0；lint i18n 1399 键 exit 0；flow health ok 10/10；npm run build exit 0；REQ-089 用例 44/44 通过（窗口四相位 allow+审计 shell-release-bump-window，窗口外 deny shell-release-bump，joined/env 负例 deny，publish 优先 shell-release-publish，干净 dry-run 仍 allow）；非 .openfeel 改动恰 10 个允许文件。",
+        "evidence": "node dsh/test/guard.js → 通过 230 / 230 exit 0; npx vitest run --maxWorkers=4 → 115 files / 2914 tests passed exit 0; npx tsc --noEmit → exit 0; openfeel lint i18n → 1399 键一致 exit 0; openfeel flow health --json → ok:true 10/10; npm run build → exit 0; vitest guard-shell-gate 44/44 passed",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
     }
   ]
 }

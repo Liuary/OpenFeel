@@ -22,7 +22,7 @@
 - [x] 任务2：由用户外部终端执行 1.6.7 版本 bump（agent 仅允许 dry-run 预演）
 - [x] 任务3：发布前全门禁验证（vitest 全量 / guard / tsc / lint i18n / health / build / release dry-run）
 - [x] 任务4：独立复核发布材料与门禁证据
-- [ ] 任务5：提交并推送 master，CI 双包发布后核验 npm openfeel@1.6.7 与 openfeel-dsh@1.6.7
+- [x] 任务5：提交并推送 master，CI 双包发布后核验 npm openfeel@1.6.7 与 openfeel-dsh@1.6.7
 
 ## 阻塞 / 暂停原因
 

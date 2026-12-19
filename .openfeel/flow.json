@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-19T09:27:58.195Z",
-    "revision": 2901,
+    "updated": "2026-12-19T09:28:26.998Z",
+    "revision": 2902,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -79,32 +79,6 @@
       "deps": [],
       "ops": {},
       "workflow_mode": "full",
-      "requirements": [
-        {
-          "id": "REQ-082",
-          "order": 0
-        },
-        {
-          "id": "REQ-083",
-          "order": 1
-        },
-        {
-          "id": "REQ-084",
-          "order": 2
-        },
-        {
-          "id": "REQ-085",
-          "order": 3
-        },
-        {
-          "id": "REQ-086",
-          "order": 4
-        },
-        {
-          "id": "REQ-087",
-          "order": 5
-        }
-      ],
       "stats": {
         "start_time": "2026-12-14T16:23:19.669Z",
         "end_time": "2026-12-16T15:47:10.120Z",
@@ -2088,6 +2062,16 @@
         "reviews": 0,
         "log": 13,
         "requirements": 2
+      }
+    },
+    {
+      "time": "2026-12-19T09:28:26.997Z",
+      "agent": "cli",
+      "action": "requirement_link",
+      "detail": {
+        "stage": "v1.6.10-stage-143",
+        "requirementId": null,
+        "action": "unlink"
       }
     }
   ],

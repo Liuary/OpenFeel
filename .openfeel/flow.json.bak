@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-19T09:27:48.801Z",
-    "revision": 2900,
+    "updated": "2026-12-19T09:27:58.195Z",
+    "revision": 2901,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -58,14 +58,15 @@
       "v1.6.2",
       "v1.6.4",
       "v1.6.5",
-      "v1.6.6"
+      "v1.6.6",
+      "v1.6.7"
     ],
     "last_req_seq": 89
   },
   "pipeline": {
     "phase": "done",
     "current": {
-      "stage": "v1.6.7-stage-144",
+      "stage": "",
       "op": ""
     },
     "retry": 0
@@ -116,34 +117,6 @@
         "at": "2026-12-16T15:47:07.536Z",
         "note": "阶段 v1.6.10-stage-143 收口验证通过：6 条需求（REQ-082..087）全部 done 且 review/verify pass；全量 vitest 115 文件/2907 用例、guard 220/220、i18n 1399 键、health 9/9 pass；REQ-087 archive merge 真实合并 v1.6.7/8/9→v1.6.6 并经独立复核。",
         "evidence": "npx vitest run --maxWorkers=4 (115 files/2907 passed, exit 0); node dsh/test/guard.js (220/220, exit 0); node bin/openfeel.js lint i18n (1399 keys, exit 0); node bin/openfeel.js flow health --json (ok:true, 9/9 pass, exit 0); stage summary .openfeel/log/archive-v1.6.10-stage-143.md",
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
-    },
-    "v1.6.7-stage-144": {
-      "name": "v1.6.7-stage-144",
-      "phase": "done",
-      "status": "done",
-      "deps": [],
-      "ops": {},
-      "workflow_mode": "full",
-      "requirements": [
-        {
-          "id": "REQ-088",
-          "order": 0
-        }
-      ],
-      "stats": {
-        "start_time": "2026-12-19T03:03:24.455Z",
-        "end_time": "2026-12-19T09:27:48.776Z",
-        "duration_ms": 23064321
-      },
-      "verification": {
-        "result": "pass",
-        "kind": "test",
-        "by": "tester-release-167",
-        "at": "2026-12-19T09:27:41.587Z",
-        "note": "阶段 v1.6.7-stage-144 发布 v1.6.7 验证通过：全门禁 G1–G8 全绿 + 独立复核 PASS + 发布提交 b32b458a（6 文件）已推送 origin/master + CI run 50469941619 success + npm 双包 latest=1.6.7/gitHead=b32b458a/requiresCli>=1.6.7。",
-        "evidence": "vitest 115 files/2907 tests exit 0; node dsh/test/guard.js 220/220 exit 0; npx tsc --noEmit exit 0; lint i18n 1399 keys exit 0; flow health ok 10/10; npm run build exit 0; release dry-run (bump no-op) exit 0; release --dry-run exit 0; git push ab20eb1c..b32b458a; CI https://github.com/Liuary/OpenFeel/actions/runs/50469941619 success (build-and-test 20.x/22.x + publish); registry openfeel@1.6.7 & openfeel-dsh@1.6.7 latest=1.6.7 gitHead=b32b458af8bbc7c6fa243f742d5843b33945bbbf requiresCli>=1.6.7",
         "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
       }
     }
@@ -1974,15 +1947,6 @@
       }
     },
     {
-      "time": "2026-12-19T03:00:22.948Z",
-      "agent": "cli",
-      "action": "register_stage",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "deps": []
-      }
-    },
-    {
       "time": "2026-12-19T03:00:26.767Z",
       "agent": "cli",
       "action": "requirement_add",
@@ -2008,89 +1972,6 @@
         "stage": "v1.6.7-stage-144",
         "requirementId": "REQ-088",
         "action": "link"
-      }
-    },
-    {
-      "time": "2026-12-19T03:03:24.445Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "plan_pending",
-        "to": "plan_review",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
-    },
-    {
-      "time": "2026-12-19T03:03:29.074Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "plan_review",
-        "to": "plan_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-19T03:03:31.038Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "plan_passed",
-        "to": "scheme_pending",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-19T03:03:32.824Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "scheme_pending",
-        "to": "scheme_review",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-19T03:03:34.825Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "scheme_review",
-        "to": "scheme_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-19T03:04:27.653Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "scheme_passed",
-        "to": "exec_running",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-19T09:00:43.570Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "exec_running",
-        "to": "review_pending",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
       }
     },
     {
@@ -2135,30 +2016,6 @@
       }
     },
     {
-      "time": "2026-12-19T09:03:09.530Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "review_pending",
-        "to": "review_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
-      "time": "2026-12-19T09:03:11.761Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "review_passed",
-        "to": "test_pending",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
-      }
-    },
-    {
       "time": "2026-12-19T09:04:12.167Z",
       "agent": "cli",
       "action": "requirement_verification",
@@ -2167,18 +2024,6 @@
         "result": "pass",
         "kind": "test",
         "by": "tester-release-167"
-      }
-    },
-    {
-      "time": "2026-12-19T09:04:12.569Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "test_pending",
-        "to": "test_passed",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
       }
     },
     {
@@ -2199,18 +2044,6 @@
         "result": "pass",
         "kind": "test",
         "by": "tester-release-167"
-      }
-    },
-    {
-      "time": "2026-12-19T09:27:36.464Z",
-      "agent": "cli",
-      "action": "advance_stage_phase",
-      "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "test_passed",
-        "to": "archiving",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
       }
     },
     {
@@ -2246,15 +2079,15 @@
       }
     },
     {
-      "time": "2026-12-19T09:27:48.771Z",
+      "time": "2026-12-19T09:27:58.195Z",
       "agent": "cli",
-      "action": "advance_stage_phase",
+      "action": "archive_flow_version",
       "detail": {
-        "stageName": "v1.6.7-stage-144",
-        "from": "archiving",
-        "to": "done",
-        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
-        "resumed": false
+        "version": "v1.6.7",
+        "stages": 1,
+        "reviews": 0,
+        "log": 13,
+        "requirements": 2
       }
     }
   ],
@@ -2625,66 +2458,6 @@
         "at": "2026-12-15T16:35:24.360Z",
         "note": "REQ-086 交付：修 CI（Linux/Node 20/22）3 个失败点 —— pwsh POSIX 位置参数识别、A67.6 跨平台 basename 断言、干净环境 guard identity 登记；本地 220/220 + 37/37 绿。提交 ab20eb1c。",
         "evidence": "node dsh/test/guard.js → 0（220/220）；npx vitest run test/core/guard-shell-gate.test.ts test/core/dsh-guard-suite.test.ts → 0（37/37）；npx vitest run test/core/update.test.ts → 0（59/59，单跑）；node bin/openfeel.js lint i18n → 0（1386 键）；模拟 Linux 判定：`pwsh \"/openfeel-ci-nonexistent/write-openfeel.ps1\"` → undecidable/warn + wrapper.scriptPath；`pwsh /ExecutionPolicy Bypass <fixture>` → class1 wrapper-write + scriptPath；反向：旧判定 → 219/220 红；去 identity → stderr 用例 1 failed",
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
-    },
-    {
-      "id": "REQ-087",
-      "title": "archive merge：把未发布的 v1.6.7–v1.6.9 分片并入 v1.6.6 并清理 meta（新 CLI + feel_archive action）",
-      "status": "done",
-      "created_at": "2026-12-16T13:39:08.147Z",
-      "updated_at": "2026-12-16T15:42:00.834Z",
-      "target_version": "v1.6.7",
-      "priority": "P1",
-      "workflow_mode": "full",
-      "body_path": ".openfeel/requirements/REQ-087.md",
-      "owner": "Liuary",
-      "claimed_at": "2026-12-16T13:50:42.644Z",
-      "review": {
-        "result": "pass",
-        "by": "reviewer-archive-merge + reviewer-t8-merge",
-        "at": "2026-12-16T15:41:40.524Z",
-        "note": "两轮独立复核通过：实现（T1–T7）无阻塞缺陷，反向验证 5 处改坏均真红并恢复，20 改动文件均在允许清单；T8 真实合并逐项与备份四片拼接全等（4 阶段/7 需求/44 log/0 review），源分片已删、meta 去三版本、health 9/9 pass、REQ-075..081 归档可读。",
-        "independent": true,
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      },
-      "verification": {
-        "result": "pass",
-        "kind": "test",
-        "by": "reviewer-t8-merge",
-        "at": "2026-12-16T15:41:44.547Z",
-        "note": "全量 vitest 115 文件/2907 用例、guard 220/220、lint i18n 1399 键、flow health 9/9 pass；T8 合并取证 archive list/show、req show REQ-078/list --include-archived 均 exit 0。flow.json 的 updated/revision 变化与 log 裁剪至 200 条为 FlowManager appendLog+save 标准行为。",
-        "evidence": "reviewer-t8-merge 复跑：npx vitest run --maxWorkers=4 (115 files/2907 tests, exit 0)；node dsh/test/guard.js (220/220, exit 0)；node bin/openfeel.js lint i18n (1399 keys, exit 0)；node bin/openfeel.js flow health --json (ok:true, 9/9 pass, exit 0)；archive list/show + req show REQ-078 + req list --include-archived (exit 0)",
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      }
-    },
-    {
-      "id": "REQ-088",
-      "title": "发布 v1.6.7：archive merge 批次发版（发布材料 + 版本推进 + 门禁 + CI 发布核验）",
-      "status": "done",
-      "created_at": "2026-12-19T03:00:26.767Z",
-      "updated_at": "2026-12-19T09:27:46.316Z",
-      "target_version": "v1.6.7",
-      "priority": "P0",
-      "workflow_mode": "full",
-      "body_path": ".openfeel/requirements/REQ-088.md",
-      "owner": "Liuary",
-      "claimed_at": "2026-12-19T03:00:28.189Z",
-      "review": {
-        "result": "pass",
-        "by": "reviewer-release-167",
-        "at": "2026-12-19T09:03:07.598Z",
-        "note": "独立复核 PASS（R1–R7 全 pass，无 blocking）：发布材料 3 份与 commands/json-contract/ADAPTER/errors/tools 事实一致且历史条目零改动；5 个版本字段=1.6.7/1.6.7/>=1.6.7/1.6.7/1.6.7 仅值变化；G1 vitest 2907 通过 / G2 guard 220/220 / G3 tsc 0 / G4 i18n 1399 键 / G5 health 10/10 / G6 build 0 / G7 bump dry-run no-op / G8 release dry-run exit 0；发布改动恰 6 文件；负向核对与版本一致性非空转验证通过；发布前 npm 基线 1.6.6 (gitHead ab20eb1c)。",
-        "independent": true,
-        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
-      },
-      "verification": {
-        "result": "pass",
-        "kind": "test",
-        "by": "tester-release-167",
-        "at": "2026-12-19T09:27:35.140Z",
-        "note": "发布完成实测通过：CI run 50469941619 completed/success（build-and-test 20.x/22.x + publish 全 success）；npm openfeel@1.6.7 与 openfeel-dsh@1.6.7 latest=1.6.7、gitHead=b32b458af8bbc7c6fa243f742d5843b33945bbbf、requiresCli >=1.6.7、1.6.6 仍在；发布提交 b32b458a 已推送 origin/master 且远端 == 本地。发布前门禁 G1–G8 全绿（vitest 2907、guard 220/220、tsc、i18n 1399、health 10/10、build、release dry-run）。",
-        "evidence": "CI https://github.com/Liuary/OpenFeel/actions/runs/50469941619 success; registry.npmjs.org/openfeel/latest version 1.6.7 gitHead b32b458af8bbc7c6fa243f742d5843b33945bbbf; registry.npmjs.org/openfeel-dsh/latest version 1.6.7 gitHead b32b458af8bbc7c6fa243f742d5843b33945bbbf requiresCli >=1.6.7; vitest 115 files/2907 tests; guard 220/220; tsc 0; i18n 1399; health 10/10; build 0; G7/G8 dry-run 0",
         "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
       }
     },

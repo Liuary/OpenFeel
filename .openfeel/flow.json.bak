@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-19T09:27:46.316Z",
-    "revision": 2899,
+    "updated": "2026-12-19T09:27:48.801Z",
+    "revision": 2900,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -63,7 +63,7 @@
     "last_req_seq": 89
   },
   "pipeline": {
-    "phase": "active",
+    "phase": "done",
     "current": {
       "stage": "v1.6.7-stage-144",
       "op": ""
@@ -121,8 +121,8 @@
     },
     "v1.6.7-stage-144": {
       "name": "v1.6.7-stage-144",
-      "phase": "archiving",
-      "status": "archiving",
+      "phase": "done",
+      "status": "done",
       "deps": [],
       "ops": {},
       "workflow_mode": "full",
@@ -134,8 +134,8 @@
       ],
       "stats": {
         "start_time": "2026-12-19T03:03:24.455Z",
-        "end_time": "",
-        "duration_ms": 0
+        "end_time": "2026-12-19T09:27:48.776Z",
+        "duration_ms": 23064321
       },
       "verification": {
         "result": "pass",
@@ -150,38 +150,6 @@
   },
   "reviews": [],
   "log": [
-    {
-      "time": "2026-11-26T18:21:10.678Z",
-      "agent": "cli",
-      "action": "stage_verification",
-      "detail": {
-        "stage": "v1.6.5-stage-138",
-        "result": "pass",
-        "kind": "test",
-        "by": "review-v165"
-      }
-    },
-    {
-      "time": "2026-11-26T18:21:30.866Z",
-      "agent": "cli",
-      "action": "archive_flow_version",
-      "detail": {
-        "version": "v1.6.5",
-        "stages": 1,
-        "reviews": 0,
-        "log": 8,
-        "requirements": 3
-      }
-    },
-    {
-      "time": "2026-12-10T15:25:18.285Z",
-      "agent": "cli",
-      "action": "register_stage",
-      "detail": {
-        "stageName": "v1.8.0-stage-139",
-        "deps": []
-      }
-    },
     {
       "time": "2026-12-10T15:25:25.543Z",
       "agent": "cli",
@@ -2275,6 +2243,18 @@
         "id": "REQ-088",
         "from": "review_pending",
         "to": "done"
+      }
+    },
+    {
+      "time": "2026-12-19T09:27:48.771Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.7-stage-144",
+        "from": "archiving",
+        "to": "done",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
       }
     }
   ],

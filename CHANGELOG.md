@@ -1,3 +1,25 @@
+## [1.6.7] - 2026-12-19
+
+> 归档分片有了正规的合并入口：`openfeel archive merge` 把一个或多个未发布分片并入目标分片（stage / 需求 / 审查 / 日志一条不丢），拒绝与预演一律零写盘；并已用该能力把本仓三个本地中间版本分片并入 `v1.6.6`。
+> 需求 REQ-087（archive merge：新 CLI 子命令、新 DSH `feel_archive action=merge`、新错误码与 JSON 出口 #55）；本批为 patch（1.6.6 → 1.6.7）。
+
+### Added
+- [stage-143] **`openfeel archive merge <from...> --into <version> [--dry-run] [--json]`（REQ-087 / 36c581f8）**：新增 `archive merge` 子命令（`src/commands/archive.ts` + 纯函数 `src/core/flow-archive/archive-merge.ts`），把一个或多个已归档版本分片并入目标版本分片 —— 合并 `stages` / `requirements` / `reviews` / `log`，更新 `meta.archived_versions`（去掉被并版本、保留目标版本），删除被并分片，`flow.json` 的 `log` 追加 `{action:'archive_merge', detail:{into,from,stages,reviews,log,requirements}}`。`stages` 目标键在前 + 源按 CLI 顺序追加（保留历史 stage 键名）；`requirements` / `reviews` / `log` 顺序拼接；需求的 `target_version` 等字段不改写。
+- [stage-143] **`--dry-run` 零写盘（REQ-087 / 36c581f8）**：全部校验照常执行，成功输出 `dryRun:true, removed:[]` 与合并后预计 `counts`；不 `save()`、不 `appendLog`、不写 / 不删分片（测试以 `flow.json` 与全部分片 sha256 不变为证）。
+- [stage-143] **`--json` 新出口 #55（REQ-087 / 36c581f8）**：固定 6 键 `schemaVersion,into,from,dryRun,counts,removed`；`from` 为归一后的源版本数组（去重保序）；`counts` 为合并后目标分片最终计数，键序固定 `stages,reviews,log,requirements`；`removed` 预演恒 `[]`、真实执行为 `from`。JSON 契约计数 54/55 → **55/56**（55 个成功出口 / 56 个注册 `--json` 选项）。
+- [stage-143] **拒绝 / 错误契约与两个新错误码（REQ-087 / 36c581f8）**：新增 `ARCHIVE_SHARD_CORRUPT`（分片不可解析 / 形态非法 / `version` 字段不符，`detail={version,role,issue}`，issue ∈ `parse` / `not-object` / `version-mismatch` / `shape`）与 `ARCHIVE_ID_CONFLICT`（stage / requirement / review ID 与目标或已接受源分片冲突，`detail={kind,id,source,into}`）—— 均为 refusal / exit 1 / 零写盘；错误码表 26 → **28 行**。拒绝一律走 envelope（`schemaVersion,error`）+ exit 1 + 零写盘，判定顺序固定：`INVALID_ARGUMENT`（缺 `--into` / 版本非法 / `from==into`）→ `NO_INIT` → `ARCHIVE_NOT_FOUND`（分片缺失，`detail={version,role:'into'|'from'}`）→ `ARCHIVE_SHARD_CORRUPT` → `ARCHIVE_ID_CONFLICT`（按 `from` 传入顺序，逐源 stage → requirement → review）。
+- [stage-143] **`feel_archive action=merge`（REQ-087 / 36c581f8）**：DSH 适配器只扩 `feel_archive` 的 action 枚举与参数透传（`from` 为非空字符串数组、`into` 必填、复用 `dry_run`），**工具数仍 15、不新增工具**；`dsh/test/contract.js` 增断言。改动随适配器加载，**需重启宿主**才出现在工具面。
+
+### Changed
+- [stage-143] **写序与失败恢复契约（REQ-087 / 36c581f8）**：`removeArchivedVersion`（逐个 from）+ `addArchivedVersion`（into）→ `appendLog({action:'archive_merge',detail:{into,from,stages,reviews,log,requirements}})` → `save()`（原子写 + `.bak`）→ 写合并后的目标分片 → 逐个删源分片。`save()` 并发冲突 → exit 2（分片零改、可重试）；目标写盘失败 → `ARCHIVE_WRITE_FAILED`/internal/exit 3（索引已收敛，直接重跑 merge 收敛）；删源失败 → `ARCHIVE_WRITE_FAILED`/exit 3（索引已收敛、目标已合并，用 `archive delete <v> --force --confirm <v>` 清理残留分片）。
+- [stage-143] **文档同步（REQ-087 / 36c581f8）**：`docs/commands.md` 新增 `archive merge` 段并登记两个新错误码（错误码表 28 行）；`docs/json-contract.md` 新增出口 #55（§5 / §17.8，计数 55/56）；`dsh/ADAPTER.md` 新增 REQ-087 节；`dsh/test/contract.js` 增 merge 契约断言。
+
+### Notes
+- 本仓 dogfood（REQ-087 / 36c581f8）：已用该能力把 `v1.6.7` / `v1.6.8` / `v1.6.9` 三个未 push / 未发布的本地中间版本分片并入 `v1.6.6` 分片 —— `flow-archive` 不再有 `v1.6.7` / `v1.6.8` / `v1.6.9` 分片、`meta.archived_versions` 去掉 1.6.7–1.6.9、`feel_archive list` 不再显示它们、`flow health` 全 pass；**REQ-075..081 记录一条不丢**（合并后目标分片 `counts {stages:4,reviews:0,log:44,requirements:7}`，stages 保留历史名 `v1.6.6-stage-139` … `v1.6.9-stage-142`）。这是本仓数据迁移，**不代表 1.6.7 / 1.6.8 / 1.6.9 曾发布到 npm**。
+- 本批次是 **patch**（1.6.6 → 1.6.7）：新增 CLI 子命令 `archive merge`、DSH `feel_archive action=merge`、错误码 +2 行（26 → 28）、JSON 契约 54/55 → 55/56（出口 #55），无破坏性既有行为变更；DSH 工具数仍 15。`archive merge` 真实执行会删除被并的源分片，建议先 `--dry-run` 预演。
+- 验证基线以本次发布门禁实测为准（本条目不预填测试计数）。
+- 发布走 CI（push master 后自动 `npm publish` 两个包），**不手动 publish、不打 tag**。
+
 ## [1.6.6] - 2026-12-15
 
 > 一次发布收齐四个批次：流程税机制化（`fast` 真正生效、收口证据可重放、守卫降噪）、归档版本的正规删除入口 `archive delete`、guard 写路径口径统一与回归修复、release 白名单对重定向/管道的稳健与发布参数收口；并补上只读白名单漏项、`feel_req action=plan` 闭环与发布闸硬化（agent 不再能自行 bump，<24h 连发 patch 硬拒）。

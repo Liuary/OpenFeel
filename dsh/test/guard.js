@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -3263,15 +3263,39 @@ check('A67.5（fix 2）：node 脚本按路径决定是否读内容（scripts/**
  * A72.1 夹具：项目根含 `.openfeel/`，`scripts/release.mjs` 正文是「真实发布」形态
  * （与 A67.5 同一份正文 —— highRisk 读内容后不可判定，走原 class1 拒绝路径）。
  * @param {string} name
+ * @param {any} [flow] 自定义 flow（v1.6.8 / REQ-089：发布窗口阶段矩阵用）；缺省 planFlow（非窗口）
  */
-function releaseFixture(name) {
-  const cwd = project(name, planFlow);
+function releaseFixture(name, flow = planFlow) {
+  const cwd = project(name, flow);
   mkdirSync(join(cwd, 'scripts'), { recursive: true });
   writeFileSync(join(cwd, 'scripts', 'release.mjs'), [
     '#!/usr/bin/env node',
     "import { execFileSync } from 'node:child_process';",
     "execFileSync('npm', ['publish', '--access', 'public']);",
   ].join('\n'), 'utf8');
+  return cwd;
+}
+
+/** v1.6.8 / REQ-089：npm 载体资格所需的默认 package.json（scripts.release 恰为仓库脚本）。 */
+const releaseNpmPackage = { name: 'fixture', version: '1.0.0', scripts: { release: 'node scripts/release.mjs' } };
+
+/**
+ * v1.6.8 / REQ-089：发布窗口夹具。
+ * `phases` 按序构造 `v1-stage-1..N`；`packageJson` 非 null 时写入 `<cwd>/package.json`。
+ * @param {string} name
+ * @param {{ phases?: string[], packageJson?: any }} [options]
+ */
+function releaseWindowFixture(name, { phases = ['exec_running'], packageJson = null } = {}) {
+  const stages = {};
+  phases.forEach((phase, index) => { stages[`v1-stage-${index + 1}`] = { phase }; });
+  const cwd = releaseFixture(name, { stages, requirements: [] });
+  if (packageJson !== null && packageJson !== undefined) {
+    writeFileSync(
+      join(cwd, 'package.json'),
+      typeof packageJson === 'string' ? packageJson : JSON.stringify(packageJson, null, 2),
+      'utf8',
+    );
+  }
   return cwd;
 }
 
@@ -3494,9 +3518,11 @@ check('A79.3：`node <脚本> --check` 与不带 `--check` 同结论（--check �
   assert.equal(withCheck.kind, withoutCheck.kind);
 });
 
-check('A79.5 / A84.1：`--bump` 白名单只放行 --dry-run 预演；真实 bump 一律 release-bump 硬拒', () => {
+check('A79.5 / A84.1：非发布窗口（plan_review）真实 bump 一律 deny（非窗口文案）；--dry-run 预演仍走白名单', () => {
   const cwd = releaseFixture('a79-release-bump');
-  const bumpDenyMessage = '版本 bump 只能由人在外部终端执行；agent 只能 `node scripts/release.mjs --dry-run` 预演';
+  // v1.6.8 / REQ-089：真实 bump 不再「任何相位一律硬拒」，但 plan_review 不在发布窗口 → 仍 deny；
+  // 文案改为「当前不在发布窗口」+ 四相位串（旧「只能由人在外部终端执行」已删除）。
+  const nonWindowFragments = ['当前不在发布窗口', 'exec_running / review_passed / test_passed / archiving'];
   const allowedDryRun = [
     '--bump=major --dry-run --skip-build --json',
     '--bump patch --dry-run --skip-build --json',
@@ -3510,7 +3536,7 @@ check('A79.5 / A84.1：`--bump` 白名单只放行 --dry-run 预演；真实 bum
     assert.equal(row.kind, 'undecidable', argv);
     assert.equal(row.detail?.reason, 'release-bump-allowlisted', argv);
   }
-  // 真实 bump（带 --confirm，或缺 --dry-run）：node 载体一律 deny release-bump
+  // 真实 bump（带 --confirm，或缺 --dry-run）：非窗口（plan_review）下 node 载体一律 deny release-bump
   const realBumps = [
     '--bump patch --confirm',
     '--bump minor --reason 新增用户可见能力 --confirm',
@@ -3525,12 +3551,16 @@ check('A79.5 / A84.1：`--bump` 白名单只放行 --dry-run 预演；真实 bum
   for (const argv of realBumps) {
     const message = projectOnly(shellExec('bash', cwd, `node scripts/release.mjs ${argv}`));
     assert.equal(typeof message, 'string', argv);
-    assert.ok(message.includes(bumpDenyMessage), `${argv} 文案缺「${bumpDenyMessage}」：${message}`);
+    for (const fragment of nonWindowFragments) {
+      assert.ok(message.includes(fragment), `${argv} 文案缺「${fragment}」：${message}`);
+    }
+    assert.equal(message.includes('只能由人在外部终端执行'), false, `${argv} 仍含旧人物终端文案：${message}`);
     const row = readAudit(cwd).at(-1);
     assert.equal(row.event, 'guard_deny', argv);
     assert.equal(row.decision, 'deny', argv);
     assert.equal(row.kind, 'release-bump', argv);
     assert.equal(row.reason, 'shell-release-bump', argv);
+    assert.notEqual(row.reason, 'shell-release-bump-window', argv);
     assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', argv);
     assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', argv);
   }
@@ -3539,9 +3569,9 @@ check('A79.5 / A84.1：`--bump` 白名单只放行 --dry-run 预演；真实 bum
   assert.equal(typeof strict(shellExec('bash', cwd, 'node scripts/release.mjs --bump patch --dry-run')), 'string');
 });
 
-check('A84.2：`npm run release -- --bump … --confirm` 同拒（class4 盲放堵死）；`--dry-run` 形式仍放行', () => {
+check('A84.2：非发布窗口（plan_review）下 `npm run release -- --bump … --confirm` 同拒（class4 盲放堵死）；`--dry-run` 形式仍放行', () => {
   const cwd = releaseFixture('a84-npm-release-bump');
-  const bumpDenyMessage = '版本 bump 只能由人在外部终端执行；agent 只能 `node scripts/release.mjs --dry-run` 预演';
+  const nonWindowFragments = ['当前不在发布窗口', 'exec_running / review_passed / test_passed / archiving'];
   const denied = [
     'npm run release -- --bump patch --confirm',
     'npm run release -- --bump patch --confirm --confirm-twice',
@@ -3554,12 +3584,16 @@ check('A84.2：`npm run release -- --bump … --confirm` 同拒（class4 盲放�
   for (const command of denied) {
     const message = projectOnly(shellExec('bash', cwd, command));
     assert.equal(typeof message, 'string', command);
-    assert.ok(message.includes(bumpDenyMessage), `${command} 文案缺「${bumpDenyMessage}」：${message}`);
+    for (const fragment of nonWindowFragments) {
+      assert.ok(message.includes(fragment), `${command} 文案缺「${fragment}」：${message}`);
+    }
+    assert.equal(message.includes('只能由人在外部终端执行'), false, `${command} 仍含旧人物终端文案：${message}`);
     const row = readAudit(cwd).at(-1);
     assert.equal(row.event, 'guard_deny', command);
     assert.equal(row.decision, 'deny', command);
     assert.equal(row.kind, 'release-bump', command);
     assert.equal(row.reason, 'shell-release-bump', command);
+    assert.notEqual(row.reason, 'shell-release-bump-window', command);
     assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', command);
     assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', command);
   }
@@ -3574,6 +3608,495 @@ check('A84.2：`npm run release -- --bump … --confirm` 同拒（class4 盲放�
     assert.equal(row.event, 'guard_shell_unresolved', command);
     assert.equal(row.decision, 'warn', command);
     assert.notEqual(row.reason, 'shell-release-bump', command);
+  }
+});
+
+// ── v1.6.8 / REQ-089：发布窗口内的克制发布（guard 发布闸） ─────────────────
+
+/** A89 窗口放行审计断言（node / npm 两载体同形）。 */
+function assertReleaseWindowAllow(row, phaseLabel, command) {
+  assert.equal(row.event, 'guard_allow', command);
+  assert.equal(row.decision, 'allow', command);
+  assert.equal(row.reason, 'shell-release-bump-window', command);
+  assert.equal(row.kind, 'release-bump', command);
+  assert.deepEqual(row.paths, [], command);
+  assert.ok(String(row.phase).includes(phaseLabel), `${command} phase=${row.phase} 缺 ${phaseLabel}`);
+  assert.equal(row.detail, undefined, `${command} 窗口 allow 不应带 detail`);
+  assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', command);
+  assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', command);
+}
+
+/** A89 真实 bump 拒绝断言：`mode` = 'non-window' | 'window-ineligible' 决定文案分支。 */
+function assertReleaseBumpDenied(message, row, command, mode) {
+  assert.equal(typeof message, 'string', command);
+  const fragments = mode === 'non-window'
+    ? ['当前不在发布窗口', 'exec_running / review_passed / test_passed / archiving']
+    : ['发布窗口内只允许', '仓库自身'];
+  for (const fragment of fragments) {
+    assert.ok(message.includes(fragment), `${command} 文案缺「${fragment}」：${message}`);
+  }
+  assert.equal(message.includes('只能由人在外部终端执行'), false, `${command} 仍含旧人物终端文案：${message}`);
+  assert.equal(row.event, 'guard_deny', command);
+  assert.equal(row.decision, 'deny', command);
+  assert.equal(row.kind, 'release-bump', command);
+  assert.equal(row.reason, 'shell-release-bump', command);
+  assert.notEqual(row.reason, 'shell-release-bump-window', command);
+  assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', command);
+  assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', command);
+}
+
+check('A89.1：发布窗口四相位内仓库自身 node 真实 bump → allow + 审计 guard_allow/shell-release-bump-window/release-bump（含混合阶段与 PWsh 工具）', () => {
+  const commands = [
+    'node scripts/release.mjs --bump patch --confirm',
+    'node scripts/release.mjs --bump minor --reason 新增用户可见能力 --confirm',
+    'node scripts/release.mjs --bump=major --confirm --reason x',
+    'node scripts/release.mjs --bump patch',
+    'node ./scripts/../scripts/release.mjs --bump patch --confirm',
+    'node scripts/release.mjs --bump patch --confirm --confirm-twice --skip-build --json',
+    'node scripts/release.mjs --bump minor --reason 新增用户可见能力 --confirm --skip-build --json',
+    'node scripts/release.mjs --bump patch --dry-run --confirm',
+    'node scripts/release.mjs --dry-run --bump patch --confirm',
+  ];
+  for (const phase of ['exec_running', 'review_passed', 'test_passed', 'archiving']) {
+    const cwd = releaseWindowFixture(`a89-node-window-${phase}`, { phases: [phase] });
+    for (const command of commands) {
+      assert.equal(projectOnly(shellExec('bash', cwd, command)), undefined, `${phase}: ${command}`);
+      const row = readAudit(cwd).at(-1);
+      assertReleaseWindowAllow(row, `v1-stage-1=${phase}`, `${phase}: ${command}`);
+      assert.equal(row.tool, 'bash', `${phase}: ${command}`);
+      assert.equal(readGuardState(cwd).lastDecision?.decision, 'allow', `${phase}: ${command}`);
+      assert.equal(readGuardState(cwd).lastDecision?.reason, 'shell-release-bump-window', `${phase}: ${command}`);
+    }
+    // pwsh 工具同判（审计 tool 记实际工具名）
+    const pwshCommand = 'node scripts/release.mjs --bump patch --confirm';
+    assert.equal(projectOnly(shellExec('pwsh', cwd, pwshCommand)), undefined, phase);
+    const pwshRow = readAudit(cwd).at(-1);
+    assertReleaseWindowAllow(pwshRow, `v1-stage-1=${phase}`, `${phase}: pwsh`);
+    assert.equal(pwshRow.tool, 'pwsh', phase);
+  }
+  // 混合阶段：任一活跃阶段 ∈ W 即窗口打开（与 allowsWholeTreeWrite 的 some 同源）
+  const mixed = releaseWindowFixture('a89-node-window-mixed', { phases: ['plan_pending', 'exec_running'] });
+  const mixedCommand = 'node scripts/release.mjs --bump patch --confirm';
+  assert.equal(projectOnly(shellExec('bash', mixed, mixedCommand)), undefined);
+  const mixedRow = readAudit(mixed).at(-1);
+  assertReleaseWindowAllow(mixedRow, 'v1-stage-2=exec_running', mixedCommand);
+  assert.equal(mixedRow.phase, 'v1-stage-1=plan_pending, v1-stage-2=exec_running');
+  // 对照：仅 plan_pending（非窗口）→ deny 非窗口支
+  const noWindow = releaseWindowFixture('a89-node-nowindow-single-plan', { phases: ['plan_pending'] });
+  const noWindowMessage = projectOnly(shellExec('bash', noWindow, mixedCommand));
+  assertReleaseBumpDenied(noWindowMessage, readAudit(noWindow).at(-1), mixedCommand, 'non-window');
+});
+
+check('A89.2：窗口内 npm/pnpm/yarn/bun 载体（合法 package.json）真实 bump → allow + 同形审计；预演仍不是窗口 reason', () => {
+  const cwd = releaseWindowFixture('a89-npm-window-allow', { phases: ['exec_running'], packageJson: releaseNpmPackage });
+  const commands = [
+    'npm run release -- --bump patch --confirm',
+    'pnpm run release -- --bump minor --reason 新增用户可见能力 --confirm',
+    'yarn run release -- --bump patch --confirm',
+    'bun run release -- --bump patch --confirm',
+    'yarn release -- --bump patch --confirm',
+    'bun release -- --bump patch --confirm',
+    'npm run release -- --bump patch',
+    'npm run release -- --bump=minor --reason x --confirm',
+    'npm run release -- --bump patch --confirm --confirm-twice --skip-build --json',
+  ];
+  for (const command of commands) {
+    assert.equal(projectOnly(shellExec('bash', cwd, command)), undefined, command);
+    const row = readAudit(cwd).at(-1);
+    assertReleaseWindowAllow(row, 'v1-stage-1=exec_running', command);
+    assert.equal(readGuardState(cwd).lastDecision?.reason, 'shell-release-bump-window', command);
+  }
+  // workdir 显式 '.' 仍等于项目根 → 合格
+  const dotted = 'npm run release -- --bump patch --confirm';
+  assert.equal(projectOnly(shellExec('bash', cwd, dotted, '.')), undefined, dotted);
+  assertReleaseWindowAllow(readAudit(cwd).at(-1), 'v1-stage-1=exec_running', dotted);
+  // package.json.scripts.release 允许 `./scripts/release.mjs`，空白容忍，prerelease/postrelease 为空允许
+  const variants = [
+    ['dot-slash', { name: 'fixture', version: '1.0.0', scripts: { release: 'node ./scripts/release.mjs' } }],
+    ['extra-spaces', { name: 'fixture', version: '1.0.0', scripts: { release: '  node   scripts/release.mjs  ' } }],
+    ['empty-hooks', { name: 'fixture', version: '1.0.0', scripts: { release: 'node scripts/release.mjs', prerelease: '', postrelease: '   ' } }],
+  ];
+  for (const [label, packageJson] of variants) {
+    const variantCwd = releaseWindowFixture(`a89-npm-window-${label}`, { phases: ['review_passed'], packageJson });
+    const command = 'npm run release -- --bump patch --confirm';
+    assert.equal(projectOnly(shellExec('bash', variantCwd, command)), undefined, `${label}: ${command}`);
+    assertReleaseWindowAllow(readAudit(variantCwd).at(-1), 'v1-stage-1=review_passed', `${label}: ${command}`);
+  }
+  // 对照：npm 预演仍走既有 class4 路径（不是窗口 reason）
+  assert.equal(projectOnly(shellExec('bash', cwd, 'npm run release -- --dry-run --bump patch')), undefined);
+  const dryRow = readAudit(cwd).at(-1);
+  assert.equal(dryRow.event, 'guard_shell_unresolved');
+  assert.equal(dryRow.decision, 'warn');
+  assert.notEqual(dryRow.reason, 'shell-release-bump-window');
+  assert.notEqual(dryRow.reason, 'shell-release-bump');
+  assert.notEqual(dryRow.reason, 'shell-release-publish');
+});
+
+check('A89.3：非窗口矩阵（plan_*/scheme_*/review_pending|failed/test_pending|failed/done/空 stages/flow 缺失或损坏）node 与 npm 真实 bump 一律 deny；预演与相位无关仍放行', () => {
+  const nonWindowPhases = [
+    'plan_pending', 'plan_review', 'plan_passed',
+    'scheme_pending', 'scheme_review', 'scheme_passed',
+    'review_pending', 'review_failed', 'test_pending', 'test_failed', 'done',
+  ];
+  const commands = [
+    'node scripts/release.mjs --bump patch --confirm',
+    'npm run release -- --bump patch --confirm',
+  ];
+  for (const phase of nonWindowPhases) {
+    const cwd = releaseWindowFixture(`a89-nowindow-${phase}`, { phases: [phase], packageJson: releaseNpmPackage });
+    for (const command of commands) {
+      const message = projectOnly(shellExec('bash', cwd, command));
+      assertReleaseBumpDenied(message, readAudit(cwd).at(-1), `${phase}: ${command}`, 'non-window');
+      assert.ok(String(readAudit(cwd).at(-1).phase).includes(phase), `${phase}: ${command}`);
+    }
+  }
+  // 空 stages
+  const empty = releaseWindowFixture('a89-nowindow-empty', { phases: [], packageJson: releaseNpmPackage });
+  for (const command of commands) {
+    assertReleaseBumpDenied(projectOnly(shellExec('bash', empty, command)), readAudit(empty).at(-1), `empty: ${command}`, 'non-window');
+  }
+  // flow.json 缺失 / 损坏 → 视为非窗口 → deny（fail-closed）
+  const missing = releaseWindowFixture('a89-nowindow-missing-flow', { phases: ['exec_running'] });
+  rmSync(join(missing, '.openfeel', 'flow.json'), { force: true });
+  assertReleaseBumpDenied(projectOnly(shellExec('bash', missing, commands[0])), readAudit(missing).at(-1), `missing-flow: ${commands[0]}`, 'non-window');
+  const corrupt = releaseWindowFixture('a89-nowindow-corrupt-flow', { phases: ['exec_running'] });
+  writeFileSync(join(corrupt, '.openfeel', 'flow.json'), '{not-json', 'utf8');
+  assertReleaseBumpDenied(projectOnly(shellExec('bash', corrupt, commands[0])), readAudit(corrupt).at(-1), `corrupt-flow: ${commands[0]}`, 'non-window');
+  // 预演与相位无关：非窗口（plan_pending）下 --dry-run / --dry-run --bump 仍沿既有白名单放行
+  const dryCwd = releaseWindowFixture('a89-nowindow-dryrun', { phases: ['plan_pending'] });
+  assert.equal(projectOnly(shellExec('bash', dryCwd, 'node scripts/release.mjs --dry-run --bump patch')), undefined);
+  let dryRow = readAudit(dryCwd).at(-1);
+  assert.equal(dryRow.event, 'guard_shell_unresolved');
+  assert.equal(dryRow.kind, 'undecidable');
+  assert.equal(dryRow.detail?.reason, 'release-bump-allowlisted');
+  assert.equal(projectOnly(shellExec('bash', dryCwd, 'node scripts/release.mjs --dry-run')), undefined);
+  dryRow = readAudit(dryCwd).at(-1);
+  assert.equal(dryRow.detail?.reason, 'release-dry-run-allowlisted');
+  assert.notEqual(dryRow.reason, 'shell-release-bump-window');
+  // `OPENFEEL_SHELL_GATE=warn`：拒绝路径照既有机制降级为 guard_shell_downgraded / warn / 同 reason
+  const warnCwd = releaseWindowFixture('a89-nowindow-warn-downgrade', { phases: ['plan_pending'] });
+  const warn = guardWithShellGate('warn');
+  assert.equal(warn(shellExec('bash', warnCwd, 'node scripts/release.mjs --bump patch --confirm')), undefined);
+  const warnRow = readAudit(warnCwd).at(-1);
+  assert.equal(warnRow.event, 'guard_shell_downgraded');
+  assert.equal(warnRow.decision, 'warn');
+  assert.equal(warnRow.reason, 'shell-release-bump');
+  assert.equal(warnRow.kind, 'release-bump');
+  // 窗口内但不合格同样按既有机制降级（reason 仍是 shell-release-bump，不是窗口 allow）
+  const warnWindowCwd = releaseWindowFixture('a89-window-warn-downgrade', { phases: ['exec_running'] });
+  assert.equal(warn(shellExec('bash', warnWindowCwd, 'node other/release.mjs --bump patch --confirm')), undefined);
+  const warnWindowRow = readAudit(warnWindowCwd).at(-1);
+  assert.equal(warnWindowRow.event, 'guard_shell_downgraded');
+  assert.equal(warnWindowRow.decision, 'warn');
+  assert.equal(warnWindowRow.reason, 'shell-release-bump');
+});
+
+check('A89.4a-c：窗口内（exec_running / archiving）非仓库自身脚本（other/release.mjs、release.js/.cjs、TEMP 同名副本）不得借道 → deny shell-release-bump', () => {
+  for (const phase of ['exec_running', 'archiving']) {
+    const cwd = releaseWindowFixture(`a89-sec-scripts-${phase}`, { phases: [phase] });
+    mkdirSync(join(cwd, 'other'), { recursive: true });
+    copyFileSync(join(cwd, 'scripts', 'release.mjs'), join(cwd, 'other', 'release.mjs'));
+    copyFileSync(join(cwd, 'scripts', 'release.mjs'), join(cwd, 'scripts', 'release.js'));
+    copyFileSync(join(cwd, 'scripts', 'release.mjs'), join(cwd, 'scripts', 'release.cjs'));
+    const tempDir = mkdtempSync(join(tmpdir(), 'openfeel-a89-'));
+    const tempScript = join(tempDir, 'release.mjs');
+    copyFileSync(join(cwd, 'scripts', 'release.mjs'), tempScript);
+    const commands = [
+      'node other/release.mjs --bump patch --confirm',
+      'node scripts/release.js --bump patch --confirm',
+      'node scripts/release.cjs --bump patch --confirm',
+      `node "${tempScript}" --bump patch --confirm`,
+    ];
+    for (const command of commands) {
+      const message = projectOnly(shellExec('bash', cwd, command));
+      assertReleaseBumpDenied(message, readAudit(cwd).at(-1), `${phase}: ${command}`, 'window-ineligible');
+    }
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+check('A89.4d：窗口内指向仓外副本的链接（linked/release.mjs 符号链接；scripts 目录 junction）→ deny（无权限创建链接时该子步条件跳过）', () => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'openfeel-a89-link-'));
+  const outsideDir = mkdtempSync(join(tmpdir(), 'openfeel-a89-outside-'));
+  let fileLinked = false;
+  let dirLinked = false;
+  const fileCwd = releaseWindowFixture('a89-sec-filelink', { phases: ['exec_running'] });
+  const tempScript = join(tempDir, 'release.mjs');
+  copyFileSync(join(fileCwd, 'scripts', 'release.mjs'), tempScript);
+  try {
+    mkdirSync(join(fileCwd, 'linked'), { recursive: true });
+    symlinkSync(tempScript, join(fileCwd, 'linked', 'release.mjs'), 'file');
+    fileLinked = true;
+  } catch {
+    // Windows 无创建符号链接权限：条件跳过该子步（不以此作为唯一反向验证锚点）。
+  }
+  if (fileLinked) {
+    const command = 'node linked/release.mjs --bump patch --confirm';
+    const message = projectOnly(shellExec('bash', fileCwd, command));
+    assertReleaseBumpDenied(message, readAudit(fileCwd).at(-1), command, 'window-ineligible');
+  }
+  // scripts 目录整体指向仓外目录（junction/symlink）：realpath 落在仓外 → 非仓库自身脚本
+  const dirCwd = releaseWindowFixture('a89-sec-dirlink', { phases: ['archiving'] });
+  writeFileSync(join(outsideDir, 'release.mjs'), readFileSync(join(dirCwd, 'scripts', 'release.mjs'), 'utf8'), 'utf8');
+  rmSync(join(dirCwd, 'scripts'), { recursive: true, force: true });
+  try {
+    symlinkSync(outsideDir, join(dirCwd, 'scripts'), process.platform === 'win32' ? 'junction' : 'dir');
+    dirLinked = true;
+  } catch {
+    // 同上：条件跳过
+  }
+  if (dirLinked) {
+    const command = 'node scripts/release.mjs --bump patch --confirm';
+    const message = projectOnly(shellExec('bash', dirCwd, command));
+    assertReleaseBumpDenied(message, readAudit(dirCwd).at(-1), command, 'window-ineligible');
+  }
+  rmSync(tempDir, { recursive: true, force: true });
+  rmSync(outsideDir, { recursive: true, force: true });
+});
+
+check('A89.4e-g：窗口内 node 间接形态（-r/--require/--import/-e）、bash -c / pwsh -Command、命令替换/分组、复合与管道重定向 → deny shell-release-bump', () => {
+  for (const phase of ['exec_running', 'archiving']) {
+    const cwd = releaseWindowFixture(`a89-sec-shapes-${phase}`, { phases: [phase] });
+    const commands = [
+      // (e) node 间接形态（预加载 / 内联 payload）：不享受窗口放行
+      'node -r ./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node --require ./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node --import ./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node -e "console.log(1)" scripts/release.mjs --bump patch --confirm',
+      // v1.6.8 / REQ-089 REV-001：连写（joined）选项不得被当成「脚本是 node 后第一个 token」
+      'node --require=./evil.cjs scripts/release.mjs --bump patch --confirm',
+      'node --import=./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node -r./evil.cjs scripts/release.mjs --bump patch --confirm',
+      'node -r=./evil.cjs scripts/release.mjs --bump patch --confirm',
+      'node --eval=1 scripts/release.mjs --bump patch --confirm',
+      'node -e"1" scripts/release.mjs --bump patch --confirm',
+      'node --loader=./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node --experimental-loader=./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node --% scripts/release.mjs --bump patch --confirm',
+      'node -- scripts/release.mjs --bump patch --confirm',
+      // (f) 嵌套包装 / 命令替换 / 分组
+      'bash -c "node scripts/release.mjs --bump patch --confirm"',
+      'pwsh -Command "node scripts/release.mjs --bump patch --confirm"',
+      '$(node scripts/release.mjs --bump patch --confirm)',
+      '`node scripts/release.mjs --bump patch --confirm`',
+      '@(node scripts/release.mjs --bump patch --confirm)',
+      '(node scripts/release.mjs --bump patch --confirm)',
+      '{ node scripts/release.mjs --bump patch --confirm; }',
+      '{ node scripts/release.mjs --bump patch --confirm }',
+      '! node scripts/release.mjs --bump patch --confirm',
+      // (g) 复合 / 带尾巴：只放行单条干净调用
+      'node scripts/release.mjs --bump patch --confirm && rm -rf src',
+      'node scripts/release.mjs --bump patch --confirm ; echo x',
+      'node scripts/release.mjs --bump patch --confirm | cat',
+      'node scripts/release.mjs --bump patch --confirm 2>&1 | Select-Object -First 2',
+      'node scripts/release.mjs --bump patch --confirm > out.txt',
+      'node scripts/release.mjs --bump patch --confirm &',
+      'node scripts/release.mjs --bump patch --confirm\necho x',
+    ];
+    for (const command of commands) {
+      const message = projectOnly(shellExec('bash', cwd, command));
+      assertReleaseBumpDenied(message, readAudit(cwd).at(-1), `${phase}: ${command}`, 'window-ineligible');
+      for (const row of readAudit(cwd)) {
+        assert.notEqual(row.reason, 'shell-release-bump-window', `${phase}: ${command}`);
+      }
+    }
+  }
+});
+
+check('A89.6（REV-001）：窗口内环境变量 / 前缀赋值 / 包装器前缀的真实 bump 一律 deny shell-release-bump（exact:false，不写窗口 allow）', () => {
+  for (const phase of ['exec_running', 'archiving']) {
+    const cwd = releaseWindowFixture(`a89-env-prefix-${phase}`, { phases: [phase] });
+    const commands = [
+      "NODE_OPTIONS='--require=./evil.cjs' node scripts/release.mjs --bump patch --confirm",
+      'NODE_OPTIONS="--import=./evil.mjs" node scripts/release.mjs --bump patch --confirm',
+      'NODE_OPTIONS=--require=./evil.cjs node scripts/release.mjs --bump patch --confirm',
+      'FOO=1 node scripts/release.mjs --bump patch --confirm',
+      'A=1 B=2 node scripts/release.mjs --bump patch --confirm',
+      'env NODE_OPTIONS=--require=./evil.cjs node scripts/release.mjs --bump patch --confirm',
+      'env -i FOO=1 node scripts/release.mjs --bump patch --confirm',
+      'sudo node scripts/release.mjs --bump patch --confirm',
+      'command node scripts/release.mjs --bump patch --confirm',
+      'time node scripts/release.mjs --bump patch --confirm',
+      "NODE_OPTIONS='--require=./evil.cjs' node scripts/release.mjs --bump patch",
+      'FOO=1 node scripts/release.mjs --bump minor --reason 新增用户可见能力 --confirm',
+    ];
+    for (const command of commands) {
+      const message = projectOnly(shellExec('bash', cwd, command));
+      assertReleaseBumpDenied(message, readAudit(cwd).at(-1), `${phase}: ${command}`, 'window-ineligible');
+      for (const row of readAudit(cwd)) {
+        assert.notEqual(row.reason, 'shell-release-bump-window', `${phase}: ${command}`);
+        assert.notEqual(row.event, 'guard_allow', `${phase}: ${command}`);
+      }
+    }
+  }
+});
+
+check('A89.7（REV-001）：带脚本前选项 / 前缀赋值的 --dry-run 不再拿 release-dry-run-allowlisted / release-bump-allowlisted（回落 deny 或既有第 4 类）；干净预演正例回归', () => {
+  for (const phases of [['exec_running'], ['plan_pending']]) {
+    const label = phases[0];
+    const cwd = releaseWindowFixture(`a89-dryrun-prefix-${label}`, { phases });
+    const denyCommands = [
+      'node --require=./evil.cjs scripts/release.mjs --dry-run',
+      'node --require=./evil.cjs scripts/release.mjs --dry-run --bump patch',
+      'node --require=./evil.cjs scripts/release.mjs --bump patch --dry-run',
+      'node --import=./evil.mjs scripts/release.mjs --dry-run',
+      'node -r./evil.cjs scripts/release.mjs --dry-run',
+      'node -r=./evil.cjs scripts/release.mjs --dry-run',
+      'node -e"1" scripts/release.mjs --dry-run',
+      'node --loader=./evil.mjs scripts/release.mjs --dry-run',
+      'node --experimental-loader=./evil.mjs scripts/release.mjs --dry-run',
+      'node --% scripts/release.mjs --dry-run',
+      "NODE_OPTIONS='--require=./evil.cjs' node scripts/release.mjs --dry-run",
+      "NODE_OPTIONS='--require=./evil.cjs' node scripts/release.mjs --dry-run --bump patch",
+      'FOO=1 node scripts/release.mjs --dry-run',
+      'FOO=1 node scripts/release.mjs --bump patch --dry-run',
+      'env NODE_OPTIONS=--require=./evil.cjs node scripts/release.mjs --dry-run',
+    ];
+    for (const command of denyCommands) {
+      const message = projectOnly(shellExec('bash', cwd, command));
+      assert.equal(typeof message, 'string', `${label}: ${command} 应回落拒绝`);
+      const row = readAudit(cwd).at(-1);
+      assert.notEqual(row.event, 'guard_allow', `${label}: ${command}`);
+      assert.notEqual(row.reason, 'shell-release-bump-window', `${label}: ${command}`);
+      assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', `${label}: ${command}`);
+      assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', `${label}: ${command}`);
+    }
+    // `--eval=1`：内联解释器分支回落既有第 4 类告警（不拿任何 allowlist reason、不写窗口 allow）
+    for (const command of [
+      'node --eval=1 scripts/release.mjs --dry-run',
+      'node --eval=1 scripts/release.mjs --dry-run --bump patch',
+    ]) {
+      projectOnly(shellExec('bash', cwd, command));
+      const row = readAudit(cwd).at(-1);
+      assert.notEqual(row.event, 'guard_allow', `${label}: ${command}`);
+      assert.notEqual(row.reason, 'shell-release-bump-window', `${label}: ${command}`);
+      assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', `${label}: ${command}`);
+      assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', `${label}: ${command}`);
+    }
+    // 正例回归：干净 dry-run（含段首纯重定向与只读管道尾）仍走既有白名单
+    assert.equal(projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --dry-run')), undefined);
+    assert.equal(readAudit(cwd).at(-1).detail?.reason, 'release-dry-run-allowlisted', label);
+    assert.equal(projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --dry-run --bump patch')), undefined);
+    assert.equal(readAudit(cwd).at(-1).detail?.reason, 'release-bump-allowlisted', label);
+    assert.equal(projectOnly(shellExec('bash', cwd, 'node 2>&1 scripts/release.mjs --dry-run')), undefined);
+    assert.equal(readAudit(cwd).at(-1).detail?.reason, 'release-dry-run-allowlisted', label);
+    assert.equal(projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --bump patch --dry-run 2>&1 | Select-Object -First 2')), undefined);
+    assert.equal(readAudit(cwd).at(-1).detail?.reason, 'release-bump-allowlisted', label);
+  }
+});
+
+check('A89.4h-i：窗口内其它脚本照旧分类（审计绝不出现窗口 reason）；npm 上下文/package.json/flag 形状不合格一律窗口内 deny', () => {
+  // (h) 其它脚本 / 内联 / 非 release 调用：不享受窗口放行
+  const otherCwd = releaseWindowFixture('a89-sec-other-scripts', { phases: ['exec_running'], packageJson: releaseNpmPackage });
+  for (const command of [
+    'node scripts/other.mjs --bump patch --confirm',
+    'npm run other -- --bump patch --confirm',
+    'npm run build -- --bump patch --confirm',
+    'echo --bump patch --confirm',
+  ]) {
+    projectOnly(shellExec('bash', otherCwd, command));
+    for (const row of readAudit(otherCwd)) {
+      assert.notEqual(row.reason, 'shell-release-bump-window', command);
+    }
+    assert.notEqual(readGuardState(otherCwd).lastDecision?.reason, 'shell-release-bump-window', command);
+  }
+  // (i) npm/package.json 内容不合格 → 窗口内拒绝支（发布窗口内只允许…仓库自身）
+  const npmNegatives = [
+    ['missing-package', { phases: ['exec_running'] }],
+    ['scripts-other-script', { phases: ['exec_running'], packageJson: { scripts: { release: 'node other/release.mjs' } } }],
+    ['scripts-with-publish', { phases: ['exec_running'], packageJson: { scripts: { release: 'node scripts/release.mjs --publish' } } }],
+    ['scripts-extra-flag', { phases: ['exec_running'], packageJson: { scripts: { release: 'node scripts/release.mjs --skip-build' } } }],
+    ['scripts-extra-token', { phases: ['exec_running'], packageJson: { scripts: { release: 'node scripts/release.mjs extra' } } }],
+    ['scripts-dry-run', { phases: ['exec_running'], packageJson: { scripts: { release: 'node scripts/release.mjs --dry-run' } } }],
+    ['scripts-not-node', { phases: ['exec_running'], packageJson: { scripts: { release: 'openfeel-other scripts/release.mjs' } } }],
+    ['scripts-empty', { phases: ['exec_running'], packageJson: { scripts: {} } }],
+    ['scripts-no-release', { phases: ['exec_running'], packageJson: { scripts: { build: 'node scripts/release.mjs' } } }],
+    ['scripts-wrong-case', { phases: ['exec_running'], packageJson: { scripts: { release: 'Node scripts/release.mjs' } } }],
+    ['prerelease-hook', { phases: ['exec_running'], packageJson: { scripts: { release: 'node scripts/release.mjs', prerelease: 'node evil.mjs' } } }],
+    ['postrelease-hook', { phases: ['exec_running'], packageJson: { scripts: { release: 'node scripts/release.mjs', postrelease: 'node evil.mjs' } } }],
+  ];
+  for (const [label, options] of npmNegatives) {
+    const cwd = releaseWindowFixture(`a89-npm-neg-${label}`, options);
+    const command = 'npm run release -- --bump patch --confirm';
+    const message = projectOnly(shellExec('bash', cwd, command));
+    assertReleaseBumpDenied(message, readAudit(cwd).at(-1), `${label}: ${command}`, 'window-ineligible');
+  }
+  // 上下文不符：workdir 指向子目录 / 另一个项目根（baseDir ≠ resolvedCwd）
+  const contextCwd = releaseWindowFixture('a89-npm-neg-context', { phases: ['exec_running'], packageJson: releaseNpmPackage });
+  mkdirSync(join(contextCwd, 'sub'), { recursive: true });
+  const otherRoot = releaseWindowFixture('a89-npm-neg-other-root', { phases: ['exec_running'], packageJson: releaseNpmPackage });
+  for (const [label, workdir] of [['workdir-sub', 'sub'], ['workdir-other-root', otherRoot]]) {
+    const command = 'npm run release -- --bump patch --confirm';
+    const message = projectOnly(shellExec('bash', contextCwd, command, workdir));
+    assertReleaseBumpDenied(message, readAudit(contextCwd).at(-1), `${label}: ${command}`, 'window-ineligible');
+  }
+  // 包管理器形状不符：release 前带 flag / 带 --prefix、-C、缺 `--` 透传分隔符
+  const shapeCwd = releaseWindowFixture('a89-npm-neg-shapes', { phases: ['exec_running'], packageJson: releaseNpmPackage });
+  const shapeNegatives = [
+    'npm --prefix ../other run release -- --bump patch --confirm',
+    'pnpm -C . run release -- --bump patch --confirm',
+    'npm run --silent release -- --bump patch --confirm',
+    'npm --silent run release -- --bump patch --confirm',
+    'yarn --silent release -- --bump patch --confirm',
+    'npm run release --bump patch --confirm',
+    'pnpm run release --bump patch --confirm',
+    'yarn run release --bump patch --confirm',
+    'bun run release --bump patch --confirm',
+    'yarn add release -- --bump patch --confirm',
+    'yarn dlx release -- --bump patch --confirm',
+  ];
+  for (const command of shapeNegatives) {
+    const message = projectOnly(shellExec('bash', shapeCwd, command));
+    assertReleaseBumpDenied(message, readAudit(shapeCwd).at(-1), command, 'window-ineligible');
+  }
+  // 窗口内带纯重定向 / 管道尾的真实 bump（即使是只读消费者）也不放行；预演不受影响
+  assertReleaseBumpDenied(
+    projectOnly(shellExec('bash', shapeCwd, 'npm run release -- --bump patch --confirm 2>&1 | cat')),
+    readAudit(shapeCwd).at(-1),
+    'npm bump piped',
+    'window-ineligible',
+  );
+  for (const command of ['npm run release -- --dry-run --bump patch', 'npm run release -- --bump patch --dry-run', 'node scripts/release.mjs --dry-run --bump patch', 'node scripts/release.mjs --dry-run']) {
+    assert.equal(projectOnly(shellExec('bash', shapeCwd, command)), undefined, command);
+    const row = readAudit(shapeCwd).at(-1);
+    assert.notEqual(row.reason, 'shell-release-bump-window', command);
+    assert.notEqual(row.kind, 'release-bump', command);
+  }
+});
+
+check('A89.5：publish 参数优先且窗口无关 —— exec_running / archiving / plan_pending 下 `--bump … --publish|--tag|--push|--commit-archive` 与 npm 透传 → deny release-publish', () => {
+  const nodeCommands = [
+    'node scripts/release.mjs --bump patch --confirm --publish',
+    'node scripts/release.mjs --bump patch --confirm --tag',
+    'node scripts/release.mjs --bump patch --confirm --push',
+    'node scripts/release.mjs --bump patch --confirm --commit-archive',
+    'node scripts/release.mjs --bump=minor --reason x --confirm --publish',
+    'node scripts/release.mjs --dry-run --bump patch --publish',
+    'node scripts/release.mjs --publish',
+  ];
+  const npmCommands = [
+    'npm run release -- --bump patch --confirm --push',
+    'npm run release -- --bump patch --confirm --publish',
+    'npm run release -- --publish',
+    'pnpm run release -- --tag',
+    'yarn run release -- --commit-archive',
+    'bun run release -- --bump patch --confirm --tag',
+  ];
+  for (const phases of [['exec_running'], ['archiving'], ['plan_pending']]) {
+    const label = phases[0];
+    const cwd = releaseWindowFixture(`a89-publish-priority-${label}`, { phases, packageJson: releaseNpmPackage });
+    for (const command of [...nodeCommands, ...npmCommands]) {
+      const message = projectOnly(shellExec('bash', cwd, command));
+      assert.equal(typeof message, 'string', `${label}: ${command}`);
+      assert.ok(message.includes('禁止用 shell 执行真实发布/推送参数'), `${label}: ${command} 文案不是发布拒绝：${message}`);
+      const row = readAudit(cwd).at(-1);
+      assert.equal(row.event, 'guard_deny', `${label}: ${command}`);
+      assert.equal(row.decision, 'deny', `${label}: ${command}`);
+      assert.equal(row.kind, 'release-publish', `${label}: ${command}`);
+      assert.equal(row.reason, 'shell-release-publish', `${label}: ${command}`);
+      assert.notEqual(row.reason, 'shell-release-bump', `${label}: ${command}`);
+      assert.notEqual(row.reason, 'shell-release-bump-window', `${label}: ${command}`);
+    }
   }
 });
 

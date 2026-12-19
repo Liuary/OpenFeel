@@ -14,12 +14,12 @@
  * - `strict` 下第 4 类仍 deny，且 deny 审计照旧落盘（一条都不能少）。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { createOpenFeelGuard, hasWriteHint } from '../../dsh/lib/guard.js';
-import { setGuardRuntimeIdentity } from '../../dsh/lib/adapters/guard-state.js';
+import { readGuardState, setGuardRuntimeIdentity } from '../../dsh/lib/adapters/guard-state.js';
 
 /** 最小 OpenFeel 工作区（guard 只要求 `.openfeel/flow.json` 存在即可识别项目）。 */
 function makeWorkspace(): string {
@@ -30,6 +30,38 @@ function makeWorkspace(): string {
     JSON.stringify({ schemaVersion: 1, stages: {}, requirements: [], log: [] }),
     'utf-8',
   );
+  return dir;
+}
+
+/**
+ * v1.6.8 / REQ-089：发布闸夹具。`stages` 为活跃阶段相位列表（`v1-stage-1..N`）；
+ * `packageJson` 非 null 时写入 `<cwd>/package.json`（npm 载体资格校验用）。
+ */
+function makeReleaseWorkspace(
+  stages: string[] = [],
+  packageJson: Record<string, any> | null = null,
+): string {
+  const dir = mkdtempSync(join(tmpdir(), 'openfeel-guard-release-'));
+  mkdirSync(join(dir, '.openfeel'), { recursive: true });
+  writeFileSync(
+    join(dir, '.openfeel', 'flow.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      stages: Object.fromEntries(stages.map((phase, index) => [`v1-stage-${index + 1}`, { phase }])),
+      requirements: [],
+      log: [],
+    }),
+    'utf-8',
+  );
+  mkdirSync(join(dir, 'scripts'), { recursive: true });
+  writeFileSync(
+    join(dir, 'scripts', 'release.mjs'),
+    '#!/usr/bin/env node\nimport { execFileSync } from "node:child_process";\nexecFileSync("npm", ["publish"]);\ngit("commit");\n',
+    'utf-8',
+  );
+  if (packageJson !== null) {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(packageJson), 'utf-8');
+  }
   return dir;
 }
 
@@ -738,36 +770,87 @@ describe('npx -p/--package 不把包名当 openfeel 程序位（REQ-082-F1）', 
 });
 
 /**
- * v1.6.6 / REQ-084：发布闸硬化 —— agent 只能 `--dry-run` 预演；真实 bump 由人在外部终端。
+ * v1.6.8 / REQ-089：发布窗口内的克制发布（取代 REQ-084 的「真实 bump 由人在外部终端」口径）。
  *
- * `--bump … --confirm` 不再走白名单（node 载体），`npm run release -- --bump … --confirm`
- * 不再靠 class 4 盲放；两者一律 `guard_deny` / `kind=release-bump` / `reason=shell-release-bump`，
- * 文案明确「版本 bump 只能由人在外部终端执行；agent 只能 --dry-run 预演」。`--dry-run` 形式仍放行。
+ * - 发布窗口 = 存在活跃阶段处于 exec_running / review_passed / test_passed / archiving；
+ *   窗口内仓库自身的 `node scripts/release.mjs --bump …` 或项目根
+ *   `npm|pnpm|yarn|bun run release -- --bump …`（scripts.release 恰为 `node scripts/release.mjs`）
+ *   → allow，审计 `guard_allow` / `decision=allow` / `reason=shell-release-bump-window` /
+ *   `kind=release-bump`（无 detail）；随后由 release.mjs 自己执行并自判。
+ * - 无窗口（空 stages / 仅 plan_* / scheme_* / done / flow 不可读）或窗口内载体/形状不合格
+ *   （仓外/TEMP 同名脚本、workdir 子目录、scripts.release 不符、pre/postrelease 钩子、
+ *   release 前带 flag、复合/管道/重定向、bash -c、node -r …）→ `guard_deny` /
+ *   `kind=release-bump` / `reason=shell-release-bump`。
+ * - `--publish` / `--tag` / `--commit-archive` / `--push` 仍任何相位硬拒（publish 优先于 bump）。
+ * - `--dry-run` 预演与相位无关，仍走既有白名单（node）/ class4（npm）路径。
  */
-describe('发布闸：agent 只能 --dry-run，真实 bump 由人工终端（v1.6.6 / REQ-084）', () => {
-  let cwd: string;
+describe('发布窗口内可自动化、窗口外 deny；publish 参数仍硬拒（REQ-089）', () => {
+  const tracked: string[] = [];
+  const NPM_PACKAGE = { name: 'fixture', version: '1.0.0', scripts: { release: 'node scripts/release.mjs' } };
 
-  function makeReleaseWorkspace(): string {
-    const dir = makeWorkspace();
-    mkdirSync(join(dir, 'scripts'), { recursive: true });
-    writeFileSync(
-      join(dir, 'scripts', 'release.mjs'),
-      '#!/usr/bin/env node\nimport { execFileSync } from "node:child_process";\nexecFileSync("npm", ["publish"]);\ngit("commit");\n',
-      'utf-8',
-    );
+  function workspaceFor(stages: string[] = [], packageJson: Record<string, any> | null = null): string {
+    const dir = makeReleaseWorkspace(stages, packageJson);
+    tracked.push(dir);
     return dir;
   }
 
-  beforeEach(() => {
-    cwd = makeReleaseWorkspace();
-  });
+  function shellWithWorkdir(cwd: string, command: string, workdir: string) {
+    return { name: 'bash', arguments: { command, workdir }, agent: { session: { header: { cwd } } } };
+  }
+
+  function expectWindowAllow(cwd: string, command: string, phaseLabel = 'v1-stage-1=exec_running') {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    expect(guard(shellExecution(cwd, command)), command).toBeUndefined();
+    const row = auditLines(cwd).at(-1)!;
+    expect(row.event, command).toBe('guard_allow');
+    expect(row.decision, command).toBe('allow');
+    expect(row.reason, command).toBe('shell-release-bump-window');
+    expect(row.kind, command).toBe('release-bump');
+    expect(row.paths, command).toEqual([]);
+    expect(String(row.phase), command).toContain(phaseLabel);
+    expect(row.detail, command).toBeUndefined();
+    expect(row.detail?.reason, command).not.toBe('release-bump-allowlisted');
+    expect(row.detail?.reason, command).not.toBe('release-dry-run-allowlisted');
+    expect(readGuardState(cwd)?.lastDecision?.decision, command).toBe('allow');
+    expect(readGuardState(cwd)?.lastDecision?.reason, command).toBe('shell-release-bump-window');
+  }
+
+  function expectBumpDenied(
+    cwd: string,
+    command: string,
+    mode: 'non-window' | 'window-ineligible' = 'window-ineligible',
+    workdir?: string,
+  ) {
+    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+    const message = guard(workdir === undefined ? shellExecution(cwd, command) : shellWithWorkdir(cwd, command, workdir));
+    expect(typeof message, command).toBe('string');
+    const fragments = mode === 'non-window'
+      ? ['当前不在发布窗口', 'exec_running / review_passed / test_passed / archiving']
+      : ['发布窗口内只允许', '仓库自身'];
+    for (const fragment of fragments) {
+      expect(String(message), command).toContain(fragment);
+    }
+    expect(String(message), command).not.toContain('只能由人在外部终端执行');
+    const row = auditLines(cwd).at(-1)!;
+    expect(row.event, command).toBe('guard_deny');
+    expect(row.decision, command).toBe('deny');
+    expect(row.kind, command).toBe('release-bump');
+    expect(row.reason, command).toBe('shell-release-bump');
+    expect(row.reason, command).not.toBe('shell-release-bump-window');
+    expect(row.detail?.reason, command).not.toBe('release-bump-allowlisted');
+    expect(row.detail?.reason, command).not.toBe('release-dry-run-allowlisted');
+    return row;
+  }
 
   afterEach(() => {
-    rmSync(cwd, { recursive: true, force: true });
+    while (tracked.length > 0) {
+      const dir = tracked.pop()!;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
-  it('`--bump patch --confirm`（node 载体）→ deny release-bump，文案明确人工终端', () => {
-    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+  it('非窗口（空 stages）node 真实 bump → deny release-bump，文案含「当前不在发布窗口」+ 四相位串（无旧人物终端文案）', () => {
+    const cwd = workspaceFor([]);
     for (const command of [
       'node scripts/release.mjs --bump patch --confirm',
       'node scripts/release.mjs --bump minor --reason 新增用户可见能力 --confirm',
@@ -775,51 +858,315 @@ describe('发布闸：agent 只能 --dry-run，真实 bump 由人工终端（v1.
       'node scripts/release.mjs --bump patch',
       'node scripts/release.mjs --bump patch --dry-run --confirm',
     ]) {
-      const message = guard(shellExecution(cwd, command));
-      expect(typeof message, command).toBe('string');
-      expect(String(message), command).toContain('版本 bump 只能由人在外部终端执行；agent 只能 `node scripts/release.mjs --dry-run` 预演');
-      const row = auditLines(cwd).at(-1)!;
-      expect(row.event, command).toBe('guard_deny');
-      expect(row.decision, command).toBe('deny');
-      expect(row.kind, command).toBe('release-bump');
-      expect(row.reason, command).toBe('shell-release-bump');
-      expect(row.detail?.reason, command).not.toBe('release-bump-allowlisted');
+      const row = expectBumpDenied(cwd, command, 'non-window');
+      expect(row.phase, command).toBe('done');
     }
   });
 
-  it('`npm run release -- --bump patch --confirm` 同拒（class4 盲放路径堵死）', () => {
-    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+  it('非窗口（空 stages，package.json 合法）npm 真实 bump → deny release-bump（class4 盲放路径仍堵死）', () => {
+    const cwd = workspaceFor([], NPM_PACKAGE);
     for (const command of [
       'npm run release -- --bump patch --confirm',
       'npm run release -- --bump patch --confirm --confirm-twice',
       'npm run release -- --bump patch',
       'npm run release -- --dry-run --bump patch --confirm',
       'pnpm run release -- --bump minor --reason x --confirm',
+      'yarn run release -- --bump patch --confirm',
+      'bun run release -- --bump patch --confirm',
     ]) {
-      const message = guard(shellExecution(cwd, command));
-      expect(typeof message, command).toBe('string');
-      expect(String(message), command).toContain('版本 bump 只能由人在外部终端执行；agent 只能 `node scripts/release.mjs --dry-run` 预演');
-      const row = auditLines(cwd).at(-1)!;
-      expect(row.decision, command).toBe('deny');
-      expect(row.kind, command).toBe('release-bump');
-      expect(row.reason, command).toBe('shell-release-bump');
+      expectBumpDenied(cwd, command, 'non-window');
     }
   });
 
-  it('`--dry-run --bump patch`（node 与 npm 载体）仍 allow，不误伤预演', () => {
-    const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
-    expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run --bump patch'))).toBeUndefined();
-    const row = auditLines(cwd).at(-1)!;
-    expect(row.event).toBe('guard_shell_unresolved');
-    expect(row.kind).toBe('undecidable');
-    expect(row.detail?.reason).toBe('release-bump-allowlisted');
-    expect(guard(shellExecution(cwd, 'node scripts/release.mjs --bump patch --dry-run 2>&1 | Select-Object -First 2'))).toBeUndefined();
-    expect(auditLines(cwd).at(-1)?.detail?.reason).toBe('release-bump-allowlisted');
-    expect(guard(shellExecution(cwd, 'npm run release -- --dry-run --bump patch'))).toBeUndefined();
-    const npmRow = auditLines(cwd).at(-1)!;
-    expect(npmRow.event).toBe('guard_shell_unresolved');
-    expect(npmRow.decision).toBe('warn');
-    expect(npmRow.reason).not.toBe('shell-release-bump');
-    expect(guard(shellExecution(cwd, 'npm run release -- --bump patch --dry-run'))).toBeUndefined();
+  it('非窗口相位矩阵（plan_*/scheme_*/review_pending|failed/test_pending|failed/done/混合无窗口）+ flow 缺失 → 非窗口 deny（node 与 npm）', () => {
+    for (const phase of [
+      'plan_pending', 'plan_review', 'plan_passed',
+      'scheme_pending', 'scheme_review', 'scheme_passed',
+      'review_pending', 'review_failed', 'test_pending', 'test_failed', 'done',
+    ]) {
+      const nodeCwd = workspaceFor([phase]);
+      expectBumpDenied(nodeCwd, 'node scripts/release.mjs --bump patch --confirm', 'non-window');
+      const npmCwd = workspaceFor([phase], NPM_PACKAGE);
+      expectBumpDenied(npmCwd, 'npm run release -- --bump patch --confirm', 'non-window');
+    }
+    // 混合阶段但无一 ∈ W：{plan_pending, done} + {scheme_pending, review_pending} → 非窗口
+    for (const stages of [['plan_pending', 'done'], ['scheme_pending', 'review_pending']]) {
+      const cwd = workspaceFor(stages, NPM_PACKAGE);
+      expectBumpDenied(cwd, 'node scripts/release.mjs --bump patch --confirm', 'non-window');
+      expectBumpDenied(cwd, 'npm run release -- --bump patch --confirm', 'non-window');
+    }
+    // flow.json 缺失 / 损坏 → 视为非窗口（fail-closed）
+    const missing = workspaceFor(['exec_running']);
+    rmSync(join(missing, '.openfeel', 'flow.json'), { force: true });
+    expectBumpDenied(missing, 'node scripts/release.mjs --bump patch --confirm', 'non-window');
+    const corrupt = workspaceFor(['exec_running']);
+    writeFileSync(join(corrupt, '.openfeel', 'flow.json'), '{not-json', 'utf-8');
+    expectBumpDenied(corrupt, 'node scripts/release.mjs --bump patch --confirm', 'non-window');
+  });
+
+  it('窗口四相位内 node 真实 bump → allow + 审计 guard_allow/allow/shell-release-bump-window/release-bump', () => {
+    for (const phase of ['exec_running', 'review_passed', 'test_passed', 'archiving']) {
+      const cwd = workspaceFor([phase]);
+      for (const command of [
+        'node scripts/release.mjs --bump patch --confirm',
+        'node scripts/release.mjs --bump minor --reason 新增用户可见能力 --confirm',
+        'node scripts/release.mjs --bump=major --confirm --reason x',
+        'node scripts/release.mjs --bump patch',
+        'node scripts/release.mjs --bump patch --confirm --confirm-twice --skip-build --json',
+        'node ./scripts/../scripts/release.mjs --bump patch --confirm',
+        'node scripts/release.mjs --bump patch --dry-run --confirm',
+      ]) {
+        expectWindowAllow(cwd, command, `v1-stage-1=${phase}`);
+      }
+    }
+    // 混合阶段：任一活跃阶段 ∈ W 即窗口打开
+    const mixed = workspaceFor(['plan_pending', 'exec_running']);
+    expectWindowAllow(mixed, 'node scripts/release.mjs --bump patch --confirm', 'v1-stage-2=exec_running');
+    expect(auditLines(mixed).at(-1)?.phase).toBe('v1-stage-1=plan_pending, v1-stage-2=exec_running');
+    // 对照：仅 plan_pending（非窗口）→ deny
+    const planOnly = workspaceFor(['plan_pending']);
+    expectBumpDenied(planOnly, 'node scripts/release.mjs --bump patch --confirm', 'non-window');
+  });
+
+  it('窗口四相位内 npm/pnpm/yarn/bun 载体（合法 package.json）真实 bump → allow + 同形审计', () => {
+    for (const phase of ['exec_running', 'review_passed', 'test_passed', 'archiving']) {
+      const cwd = workspaceFor([phase], NPM_PACKAGE);
+      for (const command of [
+        'npm run release -- --bump patch --confirm',
+        'pnpm run release -- --bump minor --reason 新增用户可见能力 --confirm',
+        'yarn run release -- --bump patch --confirm',
+        'bun run release -- --bump patch --confirm',
+        'yarn release -- --bump patch --confirm',
+        'bun release -- --bump patch --confirm',
+        'npm run release -- --bump patch',
+        'npm run release -- --bump=minor --reason x --confirm',
+      ]) {
+        expectWindowAllow(cwd, command, `v1-stage-1=${phase}`);
+      }
+    }
+    // scripts.release 允许 `./scripts/release.mjs`、空白容忍、空 pre/postrelease 钩子
+    for (const scripts of [
+      { release: 'node ./scripts/release.mjs' },
+      { release: '  node   scripts/release.mjs  ' },
+      { release: 'node scripts/release.mjs', prerelease: '', postrelease: '  ' },
+    ] as Array<Record<string, string>>) {
+      const cwd = workspaceFor(['exec_running'], { name: 'fixture', version: '1.0.0', scripts });
+      expectWindowAllow(cwd, 'npm run release -- --bump patch --confirm', 'v1-stage-1=exec_running');
+    }
+  });
+
+  it('窗口内负例：TEMP/其它目录同名脚本、scripts.release 非仓库自身、workdir 子目录、复合/管道/重定向、bash -c、node -r、npm --prefix/-C/--silent → deny shell-release-bump', () => {
+    const cwd = workspaceFor(['exec_running'], NPM_PACKAGE);
+    mkdirSync(join(cwd, 'other'), { recursive: true });
+    copyFileSync(join(cwd, 'scripts', 'release.mjs'), join(cwd, 'other', 'release.mjs'));
+    copyFileSync(join(cwd, 'scripts', 'release.mjs'), join(cwd, 'scripts', 'release.js'));
+    const tempDir = mkdtempSync(join(tmpdir(), 'openfeel-release-temp-'));
+    tracked.push(tempDir);
+    const tempScript = join(tempDir, 'release.mjs');
+    copyFileSync(join(cwd, 'scripts', 'release.mjs'), tempScript);
+    mkdirSync(join(cwd, 'sub'), { recursive: true });
+    const commands = [
+      `node "${tempScript}" --bump patch --confirm`,
+      'node other/release.mjs --bump patch --confirm',
+      'node scripts/release.js --bump patch --confirm',
+      'node scripts/release.mjs --bump patch --confirm && rm -rf src',
+      'node scripts/release.mjs --bump patch --confirm ; echo x',
+      'node scripts/release.mjs --bump patch --confirm | cat',
+      'node scripts/release.mjs --bump patch --confirm 2>&1 | Select-Object -First 2',
+      'node scripts/release.mjs --bump patch --confirm > out.txt',
+      'node scripts/release.mjs --bump patch --confirm &',
+      'bash -c "node scripts/release.mjs --bump patch --confirm"',
+      'pwsh -Command "node scripts/release.mjs --bump patch --confirm"',
+      'node -r ./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node --import ./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node -e "console.log(1)" scripts/release.mjs --bump patch --confirm',
+      // v1.6.8 / REQ-089 REV-001：连写（joined）选项不得被当成「脚本是 node 后第一个 token」
+      'node --require=./evil.cjs scripts/release.mjs --bump patch --confirm',
+      'node --import=./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node -r./evil.cjs scripts/release.mjs --bump patch --confirm',
+      'node -r=./evil.cjs scripts/release.mjs --bump patch --confirm',
+      'node --eval=1 scripts/release.mjs --bump patch --confirm',
+      'node -e"1" scripts/release.mjs --bump patch --confirm',
+      'node --loader=./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node --experimental-loader=./evil.mjs scripts/release.mjs --bump patch --confirm',
+      'node --% scripts/release.mjs --bump patch --confirm',
+      'node -- scripts/release.mjs --bump patch --confirm',
+      '(node scripts/release.mjs --bump patch --confirm)',
+      '{ node scripts/release.mjs --bump patch --confirm; }',
+      '$(node scripts/release.mjs --bump patch --confirm)',
+      '`node scripts/release.mjs --bump patch --confirm`',
+      'npm --prefix ../other run release -- --bump patch --confirm',
+      'pnpm -C . run release -- --bump patch --confirm',
+      'npm run --silent release -- --bump patch --confirm',
+      'npm run release --bump patch --confirm',
+      'yarn run release --bump patch --confirm',
+      'npm run release -- --bump patch --confirm 2>&1 | cat',
+      'npm run release -- --bump patch --confirm && rm -rf src',
+    ];
+    for (const command of commands) {
+      expectBumpDenied(cwd, command, 'window-ineligible');
+    }
+    // workdir 指向子目录 → baseDir ≠ resolvedCwd
+    expectBumpDenied(cwd, 'npm run release -- --bump patch --confirm', 'window-ineligible', 'sub');
+    // scripts.release 不符 / pre/postrelease 钩子 / 缺 package.json
+    for (const scripts of [
+      { release: 'node other/release.mjs' },
+      { release: 'node scripts/release.mjs --publish' },
+      { release: 'node scripts/release.mjs --skip-build' },
+      { release: 'node scripts/release.mjs', prerelease: 'node evil.mjs' },
+      { release: 'node scripts/release.mjs', postrelease: 'node evil.mjs' },
+      {},
+    ] as Array<Record<string, string>>) {
+      const bad = workspaceFor(['exec_running'], { name: 'fixture', version: '1.0.0', scripts });
+      expectBumpDenied(bad, `npm run release -- --bump patch --confirm`, 'window-ineligible');
+    }
+    const noPkg = workspaceFor(['exec_running']);
+    expectBumpDenied(noPkg, 'npm run release -- --bump patch --confirm', 'window-ineligible');
+    // 窗口内其它脚本照旧分类，审计绝不出现窗口 reason
+    const other = workspaceFor(['exec_running'], NPM_PACKAGE);
+    for (const command of ['node scripts/other.mjs --bump patch --confirm', 'npm run other -- --bump patch --confirm']) {
+      const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+      guard(shellExecution(other, command));
+      expect(auditLines(other).at(-1)?.reason, command).not.toBe('shell-release-bump-window');
+    }
+  });
+
+  it('REV-001：窗口内环境变量/前缀赋值/包装器前缀的真实 bump → deny shell-release-bump（exact:false，不是窗口 allow）', () => {
+    const commands = [
+      "NODE_OPTIONS='--require=./evil.cjs' node scripts/release.mjs --bump patch --confirm",
+      'NODE_OPTIONS="--import=./evil.mjs" node scripts/release.mjs --bump patch --confirm',
+      'NODE_OPTIONS=--require=./evil.cjs node scripts/release.mjs --bump patch --confirm',
+      'FOO=1 node scripts/release.mjs --bump patch --confirm',
+      'A=1 B=2 node scripts/release.mjs --bump patch --confirm',
+      'env NODE_OPTIONS=--require=./evil.cjs node scripts/release.mjs --bump patch --confirm',
+      'env -i FOO=1 node scripts/release.mjs --bump patch --confirm',
+      'sudo node scripts/release.mjs --bump patch --confirm',
+      'command node scripts/release.mjs --bump patch --confirm',
+      'time node scripts/release.mjs --bump patch --confirm',
+    ];
+    for (const phase of ['exec_running', 'archiving']) {
+      const cwd = workspaceFor([phase]);
+      for (const command of commands) {
+        const row = expectBumpDenied(cwd, command, 'window-ineligible');
+        expect(row.reason, `${phase}: ${command}`).not.toBe('shell-release-bump-window');
+        expect(row.event, `${phase}: ${command}`).not.toBe('guard_allow');
+      }
+    }
+  });
+
+  it('REV-001：带脚本前选项/前缀赋值的 --dry-run 不再拿 release-dry-run-allowlisted / release-bump-allowlisted；干净预演正例回归', () => {
+    for (const stages of [['exec_running'], ['plan_pending']]) {
+      const label = stages[0];
+      const cwd = workspaceFor(stages);
+      const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+      const denyCommands = [
+        'node --require=./evil.cjs scripts/release.mjs --dry-run',
+        'node --require=./evil.cjs scripts/release.mjs --dry-run --bump patch',
+        'node --require=./evil.cjs scripts/release.mjs --bump patch --dry-run',
+        'node --import=./evil.mjs scripts/release.mjs --dry-run',
+        'node -r./evil.cjs scripts/release.mjs --dry-run',
+        'node -r=./evil.cjs scripts/release.mjs --dry-run',
+        'node -e"1" scripts/release.mjs --dry-run',
+        'node --loader=./evil.mjs scripts/release.mjs --dry-run',
+        'node --experimental-loader=./evil.mjs scripts/release.mjs --dry-run',
+        'node --% scripts/release.mjs --dry-run',
+        "NODE_OPTIONS='--require=./evil.cjs' node scripts/release.mjs --dry-run",
+        "NODE_OPTIONS='--require=./evil.cjs' node scripts/release.mjs --dry-run --bump patch",
+        'FOO=1 node scripts/release.mjs --dry-run',
+        'FOO=1 node scripts/release.mjs --bump patch --dry-run',
+        'env NODE_OPTIONS=--require=./evil.cjs node scripts/release.mjs --dry-run',
+      ];
+      for (const command of denyCommands) {
+        const message = guard(shellExecution(cwd, command));
+        expect(typeof message, `${label}: ${command}`).toBe('string');
+        const row = auditLines(cwd).at(-1)!;
+        expect(row.event, `${label}: ${command}`).not.toBe('guard_allow');
+        expect(row.reason, `${label}: ${command}`).not.toBe('shell-release-bump-window');
+        expect(row.detail?.reason, `${label}: ${command}`).not.toBe('release-dry-run-allowlisted');
+        expect(row.detail?.reason, `${label}: ${command}`).not.toBe('release-bump-allowlisted');
+      }
+      // `--eval=1`：内联解释器分支回落既有第 4 类告警（不拿任何 allowlist reason、不写窗口 allow）
+      for (const command of [
+        'node --eval=1 scripts/release.mjs --dry-run',
+        'node --eval=1 scripts/release.mjs --dry-run --bump patch',
+      ]) {
+        guard(shellExecution(cwd, command));
+        const row = auditLines(cwd).at(-1)!;
+        expect(row.event, `${label}: ${command}`).not.toBe('guard_allow');
+        expect(row.reason, `${label}: ${command}`).not.toBe('shell-release-bump-window');
+        expect(row.detail?.reason, `${label}: ${command}`).not.toBe('release-dry-run-allowlisted');
+        expect(row.detail?.reason, `${label}: ${command}`).not.toBe('release-bump-allowlisted');
+      }
+      // 正例回归：干净 dry-run（含段首纯重定向与只读管道尾）仍走既有白名单
+      expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.detail?.reason, label).toBe('release-dry-run-allowlisted');
+      expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run --bump patch')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.detail?.reason, label).toBe('release-bump-allowlisted');
+      expect(guard(shellExecution(cwd, 'node 2>&1 scripts/release.mjs --dry-run')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.detail?.reason, label).toBe('release-dry-run-allowlisted');
+      expect(guard(shellExecution(cwd, 'node scripts/release.mjs --bump patch --dry-run 2>&1 | Select-Object -First 2')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.detail?.reason, label).toBe('release-bump-allowlisted');
+    }
+  });
+
+  it('窗口内 `--bump … --publish|--tag|--push|--commit-archive` 与 npm 透传 → deny release-publish（publish 优先，窗口无关）', () => {
+    for (const phase of ['exec_running', 'archiving', 'plan_pending']) {
+      const cwd = workspaceFor([phase], NPM_PACKAGE);
+      for (const command of [
+        'node scripts/release.mjs --bump patch --confirm --publish',
+        'node scripts/release.mjs --bump patch --confirm --tag',
+        'node scripts/release.mjs --bump patch --confirm --push',
+        'node scripts/release.mjs --bump patch --confirm --commit-archive',
+        'node scripts/release.mjs --bump=minor --reason x --confirm --publish',
+        'node scripts/release.mjs --dry-run --bump patch --publish',
+        'node scripts/release.mjs --publish',
+        'npm run release -- --bump patch --confirm --push',
+        'npm run release -- --bump patch --confirm --publish',
+        'npm run release -- --publish',
+        'pnpm run release -- --tag',
+      ]) {
+        const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+        const message = guard(shellExecution(cwd, command));
+        expect(typeof message, `${phase}: ${command}`).toBe('string');
+        expect(String(message), `${phase}: ${command}`).toContain('禁止用 shell 执行真实发布/推送参数');
+        const row = auditLines(cwd).at(-1)!;
+        expect(row.event, `${phase}: ${command}`).toBe('guard_deny');
+        expect(row.decision, `${phase}: ${command}`).toBe('deny');
+        expect(row.kind, `${phase}: ${command}`).toBe('release-publish');
+        expect(row.reason, `${phase}: ${command}`).toBe('shell-release-publish');
+        expect(row.reason, `${phase}: ${command}`).not.toBe('shell-release-bump-window');
+      }
+    }
+  });
+
+  it('窗口与非窗口下 `--dry-run --bump patch` / `--dry-run` 六步链仍 allow，审计仍是白名单 reason（node）/ 既有 class4（npm）', () => {
+    for (const stages of [[], ['plan_pending'], ['exec_running'], ['done']]) {
+      const label = stages.join(',') || 'empty';
+      const cwd = workspaceFor(stages, NPM_PACKAGE);
+      const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+      expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run --bump patch')), label).toBeUndefined();
+      let row = auditLines(cwd).at(-1)!;
+      expect(row.event, label).toBe('guard_shell_unresolved');
+      expect(row.kind, label).toBe('undecidable');
+      expect(row.detail?.reason, label).toBe('release-bump-allowlisted');
+      expect(row.reason, label).not.toBe('shell-release-bump-window');
+      expect(guard(shellExecution(cwd, 'node scripts/release.mjs --bump patch --dry-run 2>&1 | Select-Object -First 2')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.detail?.reason, label).toBe('release-bump-allowlisted');
+      expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run')), label).toBeUndefined();
+      row = auditLines(cwd).at(-1)!;
+      expect(row.event, label).toBe('guard_shell_unresolved');
+      expect(row.detail?.reason, label).toBe('release-dry-run-allowlisted');
+      expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run --skip-build')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.detail?.reason, label).toBe('release-dry-run-allowlisted');
+      // npm 预演仍走既有 class4 路径（不是窗口 allow，也不是 bump deny）
+      expect(guard(shellExecution(cwd, 'npm run release -- --dry-run --bump patch')), label).toBeUndefined();
+      row = auditLines(cwd).at(-1)!;
+      expect(row.event, label).toBe('guard_shell_unresolved');
+      expect(row.decision, label).toBe('warn');
+      expect(row.reason, label).not.toBe('shell-release-bump');
+      expect(row.reason, label).not.toBe('shell-release-bump-window');
+      expect(guard(shellExecution(cwd, 'npm run release -- --bump patch --dry-run')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.reason, label).not.toBe('shell-release-bump-window');
+    }
   });
 });

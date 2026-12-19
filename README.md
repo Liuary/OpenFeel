@@ -8,7 +8,7 @@ OpenFeel 是配合 DSH、Claude Code、opencode 这类 AI 编程工具使用的�
 > - **人类外部终端**：可直接执行 `openfeel …` 写命令（`req add` / `req body` / `req plan` / `flow advance` / `stage verify` / `config set` …）以及 `init` / `setup` / `update` / `migrate`。
 > - **DSH / Feel Mode 下的 agent**：写状态一律用 `feel_*` 工具（`feel_req` / `feel_flow` / `feel_stage` / `feel_dev` 等）；经 shell 跑 `openfeel` 写命令会被 guard 判 `shell-openfeel-write` 拒绝（shell 通道只读）。
 > - 本文中的 `openfeel …` 写命令示例是给人类终端用的；`openfeel dev sync` 同属人类终端入口，agent 用 `feel_dev action=sync`。
-> - **发布（v1.6.6 / REQ-084）**：agent 只允许 `node scripts/release.mjs --dry-run` 预演（`npm run release -- --dry-run …` 同理）；真实 bump（`--bump … --confirm`、`npm run release -- --bump … --confirm`）会被 guard 以 `shell-release-bump` 拒绝，**只能由人在外部终端执行**。
+> - **发布（v1.6.8 / REQ-089 起）**：`--dry-run` 预演一律可用（`node scripts/release.mjs --dry-run`、`npm run release -- --dry-run …`）；真实 bump 在**发布窗口内**（存在活跃阶段处于 `exec_running` / `review_passed` / `test_passed` / `archiving` 之一）可由 agent 经仓库自身 `node scripts/release.mjs --bump …` 或项目根 `npm run release -- --bump …` 执行（guard allow 并落审计 `reason=shell-release-bump-window`），窗口外仍以 `shell-release-bump` 拒绝；`--publish` / `--tag` / `--commit-archive` / `--push` 仍任何相位硬拒。
 
 ## 它解决两个问题
 
@@ -122,10 +122,11 @@ openfeel setup --tools dsh    # 2. 部署到 DSH profile（默认全部；可 --
 - **默认自动推进开启**：新部署默认 `auto_advance: enabled`（v1.1.7 起）；如需关闭：`openfeel config set auto_advance disabled`。
 - **v1.3.3 修复（fast 结构性缺口）**：fast 快线新增**返工边** `review_passed → exec_running`（`flow advance --reason` 落审计）；无 op 的 fast 阶段可用 `flow review add --stage <id>` 挂**阶段级 REV**；写入门禁对**空仓新增文件**与 `docs/**` / doc-note 放行（源码仍要求 `exec_running`）；`plan stage add` 后**原子聚焦**。阶段 ID 归一化与 `plan/` 目录映射见 [docs/commands.md](docs/commands.md)。
 
-## 发布（人类终端；agent 只做 `--dry-run` 预演）
+## 发布（发布窗口内可自动化 bump；`--publish` 类仍硬拒）
 
-- **agent 只 `--dry-run`**：`node scripts/release.mjs --dry-run` / `npm run release -- --dry-run` 可预演发布链路；`--bump … --confirm` 与 `npm run release -- --bump … --confirm` 一律被 guard 硬拒（`kind=release-bump` / `reason=shell-release-bump`，文案「版本 bump 只能由人在外部终端执行；agent 只能 `--dry-run` 预演」）。
-- **真实 bump 由人工终端执行**：`node scripts/release.mjs --bump patch|minor|major --confirm`（`minor` / `major` 需 `--reason`）由人在外部终端执行并写 5 个版本字段（root / dsh 版本、`dsh/package.json` 的 `requiresCli`、`package-lock.json` 顶层与 `packages[""]`）。
+- **预演恒可**：`node scripts/release.mjs --dry-run` / `npm run release -- --dry-run` 可预演发布链路，与相位无关。
+- **发布窗口内可自动化 bump（v1.6.8 / REQ-089）**：存在活跃阶段处于 `exec_running` / `review_passed` / `test_passed` / `archiving` 之一时，agent 可执行仓库自身的 `node scripts/release.mjs --bump patch|minor|major --confirm`（`minor` / `major` 需 `--reason`）或项目根 `npm run release -- --bump … --confirm`；guard 放行并落审计 `guard_allow` / `reason=shell-release-bump-window` / `kind=release-bump`，随后由 `scripts/release.mjs` 自己执行并自判（缺 `--confirm` / `--reason`、`< 24h` 冷却等仍由脚本拒绝）。**窗口外**（无活跃阶段、仅 `done` / `plan_*` / `scheme_*` 等）仍以 `shell-release-bump` 拒绝；仓外/TEMP 同名脚本、包装器、复合/管道/重定向、`scripts.release` 非仓库自身脚本一律不放行。bump 仍写 5 个版本字段（root / dsh 版本、`dsh/package.json` 的 `requiresCli`、`package-lock.json` 顶层与 `packages[""]`）；agent 不得绕过 `scripts/release.mjs` 手改版本字段。
+- **`--publish` 类仍硬拒**：`--publish` / `--tag` / `--commit-archive` / `--push`（含 `--bump … --publish` 混用与 `npm run release` 透传）在任何相位都以 `shell-release-publish` / `kind=release-publish` 拒绝（publish 优先）；发布走 push master → CI。
 - **同批不连发（v1.6.6 / REQ-084 硬门）**：距上次发布 `< 24h` 再发 patch → `scripts/release.mjs` 直接 exit 1 零写盘；`--confirm-twice` 保留兼容但已废弃、不再能绕过。
 - **不手动发布**：发 npm 走 CI（push master 后自动 publish 两个包）；不手动 `npm publish`、不打 tag。
 

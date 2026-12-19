@@ -19,7 +19,7 @@
 
 - **版本是发布信号，不是开发里程碑**：开发期**不改版本号**；版本只在发布窗口由 `npm run release -- --bump patch|minor|major` 推进（`minor` / `major` 必须给 `--reason`）。
 - **一次发布 = 一个批次**：同批需求拆阶段、**不拆版本**；同一批多个需求放进同一阶段的 `requirements[]`。
-- **同批不连发 patch（v1.6.6 起硬拒）**：距上次发布不足 24 小时再发 patch → `scripts/release.mjs` 直接 exit 1 零写盘（`--confirm-twice` 保留兼容但已废弃、不再能绕过）；agent 只能 `--dry-run` 预演，真实 bump 只能由人在外部终端执行（guard 对 `--bump … --confirm` 硬拒）。
+- **同批不连发 patch（v1.6.6 起硬拒）**：距上次发布不足 24 小时再发 patch → `scripts/release.mjs` 直接 exit 1 零写盘（`--confirm-twice` 保留兼容但已废弃、不再能绕过）；`--dry-run` 预演一律可用；真实 bump 在**发布窗口内**（存在活跃阶段处于 `exec_running` / `review_passed` / `test_passed` / `archiving` 之一）可由 agent 经仓库自身 `node scripts/release.mjs --bump …` 或项目根 `npm run release -- --bump …` 执行（guard allow，审计 `reason=shell-release-bump-window`），窗口外仍以 `shell-release-bump` 拒绝（v1.6.8 / REQ-089）；`--publish` / `--tag` / `--commit-archive` / `--push` 仍任何相位硬拒。
 - **新想法进 backlog**：执行中冒出的发散需求记 `draft` + 下一版本 `target_version`，不塞进当前批次。
 - **发布前打印本批次清单**：`--bump` 输出只含「`target_version` = 目标版本 或 关联 `<目标版本>-stage-*` 阶段」的 done REQ（旧 done 被过滤）、阶段与改动文件数；清单为空说明本批次没有可发布的 REQ。
 

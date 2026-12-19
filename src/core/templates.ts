@@ -28,7 +28,7 @@ const DEV_CORE_TEMPLATE_ZH = `# 动态规则
 - **同批需求拆阶段、不拆版本**：同一批次的多个需求放进同一阶段的 \`requirements[]\`；阶段是版本容器，长期保持 \`exec_running\`。
 - **新想法进 backlog**：执行中冒出与本批次无关的想法 → 记 \`draft\` 需求 + 下一版本 \`target_version\`，不塞进当前批次。
 - **小改动不单独发版**：修 CI / 改文档 / 补测试 / 调 lint / 修 bug 并入当前批次，不为它单独升版。
-- **发布动作**：agent 只允许 \`node scripts/release.mjs --dry-run\` 预演；真实 bump 由人在外部终端执行 \`node scripts/release.mjs --bump patch --confirm\`（minor / major 需 \`--reason\`）；距上次发布 < 24h 再发 patch 硬拒 exit 1 零写盘（\`--confirm-twice\` 已废弃、不再能绕过）；真实 publish / push 语义不变。
+- **发布动作**：\`--dry-run\` 预演一律可用；真实 bump 在**发布窗口内**（存在活跃阶段处于 \`exec_running\` / \`review_passed\` / \`test_passed\` / \`archiving\` 之一）可由 agent 经仓库自身 \`node scripts/release.mjs --bump patch --confirm\`（minor / major 需 \`--reason\`）或项目根 \`npm run release -- --bump …\` 执行（guard allow，审计 \`reason=shell-release-bump-window\`），窗口外仍以 \`shell-release-bump\` 拒绝；距上次发布 < 24h 再发 patch 硬拒 exit 1 零写盘（\`--confirm-twice\` 已废弃、不再能绕过）；\`--publish\` / \`--tag\` / \`--commit-archive\` / \`--push\` 仍任何相位硬拒（真实 publish / push 语义不变）。
 `;
 
 /** 英文版 dev_core.md 模板 */
@@ -56,7 +56,7 @@ The default config template presets no model (provider / model_name); agents use
 - **Split stages, not versions**: put the batch's requirements into one stage's \`requirements[]\`; a stage is a long-lived version container that stays in \`exec_running\`.
 - **New ideas go to the backlog**: an unrelated idea that appears mid-execution becomes a \`draft\` requirement with the next version's \`target_version\`, never an extra item in the current batch.
 - **Do not release for small changes alone**: CI fixes / docs / tests / lint / bug fixes ride along with the current batch.
-- **Release action**: agents may only run \`node scripts/release.mjs --dry-run\`; real bumps are run by a human in an external terminal via \`node scripts/release.mjs --bump patch --confirm\` (minor / major need \`--reason\`); re-releasing a patch < 24h after the last one is a hard exit 1 with zero writes (\`--confirm-twice\` is deprecated and can no longer bypass); real publish / push semantics are unchanged.
+- **Release action**: \`--dry-run\` previews are always available; real bumps are allowed by the guard only inside a **release window** (an active stage in \`exec_running\` / \`review_passed\` / \`test_passed\` / \`archiving\`) and only through this repository's own \`node scripts/release.mjs --bump patch --confirm\` (minor / major need \`--reason\`) or project-root \`npm run release -- --bump …\` (audit \`reason=shell-release-bump-window\`), while outside the window they are still denied as \`shell-release-bump\`; re-releasing a patch < 24h after the last one is a hard exit 1 with zero writes (\`--confirm-twice\` is deprecated and can no longer bypass); \`--publish\` / \`--tag\` / \`--commit-archive\` / \`--push\` stay denied in every phase (real publish / push semantics unchanged).
 `;
 
 /** 中文版 current.md 模板（团队文件；v1.5.24 起 AUTO 块由 CLI 维护） */

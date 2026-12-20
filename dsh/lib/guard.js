@@ -1850,6 +1850,67 @@ function findWriteApi(payload) {
 }
 
 /**
+ * v1.6.8 / REQ-092 D1：node 内联/前置求值旗标 token（含 joined `-e"…"` / `--eval=…` /
+ * `-p1` / `--print=…`）。只用于「与 release 脚本同句」的收紧判定。
+ * @param {string} token
+ * @returns {boolean}
+ */
+function isNodeInlineEvalFlagToken(token) {
+  const text = String(token).toLowerCase();
+  if (text === '-e' || text === '-p' || text === '--eval' || text === '--print') return true;
+  if (text.startsWith('--eval=') || text.startsWith('--print=')) return true;
+  return /^-[ep]./i.test(text);
+}
+
+/**
+ * 识别同句中的 node 内联/前置求值形态（含 maskQuoted 后正则失配的 joined `-e"…"`）。
+ * `extraScript`：内联 payload 之后仍跟在同段的脚本样 token（用于既有 F1 第 4 类判定）。
+ * @param {string} statement
+ * @returns {{ hasInline: boolean, extraScript: string | null }}
+ */
+function detectNodeInlineForm(statement) {
+  const tokens = tokenizeShell(statement);
+  let hasInline = false;
+  let extraScript = null;
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (commandNameOf(tokens[index]) !== 'node') continue;
+    const flag = tokens[index + 1];
+    if (flag === undefined || flag === '|') continue;
+    const lower = flag.toLowerCase();
+    const separated = lower === '-e' || lower === '-p' || lower === '--eval' || lower === '--print';
+    const joined = !separated && isNodeInlineEvalFlagToken(flag);
+    if (!separated && !joined) continue;
+    hasInline = true;
+    let restAt = index + 2;
+    if (separated) {
+      if (restAt >= tokens.length || tokens[restAt] === '|') continue;
+      restAt += 1; // 跳过 payload token
+    }
+    for (let cursor = restAt; cursor < tokens.length && tokens[cursor] !== '|'; cursor += 1) {
+      const token = tokens[cursor];
+      if (token.startsWith('-')) continue;
+      if (/\.(?:[cm]?js|jsx|ts|tsx|py|ps1|sh)$/i.test(token) || /[\\/]/.test(token)) {
+        extraScript = token;
+        break;
+      }
+    }
+    if (extraScript !== null) break;
+  }
+  return { hasInline, extraScript };
+}
+
+/**
+ * 同句 token 中是否存在 release 脚本候选（basename 为 release.mjs / .js / .cjs）。
+ * @param {string} statement
+ * @returns {boolean}
+ */
+function statementHasReleaseScriptCandidate(statement) {
+  return tokenizeShell(statement).some(
+    (token) => token !== '|' && /^release\.[cm]?js$/i.test(basename(token)),
+  );
+}
+
+/**
  * 取出 `-c` / `-Command` 包装器的内层命令（op-002b 第 2 条：递归解析）。
  *
  * 用 token 而不是原文 offset：tokenizer 已去引号，`"bash" -c "…"`（程序名/命令都加引号）
@@ -3442,18 +3503,29 @@ function parsePowerShellWrite(command, tokens, start) {
     positionals.push(token);
     index += 1;
   }
-  const targets = [...namedTargets];
+  // v1.6.8 / REQ-092 D3：仅对 `out-file` 过滤空设备目标（`NUL` / `$null` / `/dev/null` /
+  // `con` …）。`$null` 在 `resolveShellToken` 之前剔除，避免误落 undecidable；大小写不敏感。
+  // 只剔除空设备项 —— 同句的真实目标（`Out-File NUL out.txt` / `Out-File out.txt`）照旧保留。
+  const isNullDevice = (value) => typeof value === 'string'
+    && SHELL_NULL_TARGETS.has(value.trim().toLowerCase());
+  const effectiveNamed = command === 'out-file'
+    ? namedTargets.filter((value) => !isNullDevice(value))
+    : namedTargets;
+  const effectivePositionals = command === 'out-file'
+    ? positionals.filter((value) => !isNullDevice(value))
+    : positionals;
+  const targets = [...effectiveNamed];
   if (spec === 'first') {
-    if (positionals.length > 0) targets.push(positionals[0]);
+    if (effectivePositionals.length > 0) targets.push(effectivePositionals[0]);
   } else if (spec === 'all') {
-    targets.push(...positionals);
+    targets.push(...effectivePositionals);
   } else if (spec === 'dest2') {
     // `robocopy src dst [files...]` / `xcopy src dst /E`：第二个位置参数才是目标。
-    if (positionals.length >= 2) targets.push(positionals[1]);
+    if (effectivePositionals.length >= 2) targets.push(effectivePositionals[1]);
     else return { targets, undecidable: true, detail: `${command} 缺少目标（只有源）` };
-  } else if (positionals.length >= 2) {
-    targets.push(positionals[positionals.length - 1]);
-  } else if (positionals.length === 1) {
+  } else if (effectivePositionals.length >= 2) {
+    targets.push(effectivePositionals[effectivePositionals.length - 1]);
+  } else if (effectivePositionals.length === 1) {
     return { targets, undecidable: true, detail: `${command} 缺少目标（只有源）` };
   }
   return { targets };
@@ -3917,7 +3989,7 @@ function coversWholeTree(token) {
  * @param {string[]} tokens
  * @param {number} start
  * @param {string} baseDir
- * @returns {{ kind: 'readonly' } | { kind: 'targets', targets: string[] } | { kind: 'whole-tree', detail: string, phases?: string[], gitSubcommand?: string, repoOverride?: boolean, gitConfig?: boolean } | { kind: 'unsafe', detail: string } | { kind: 'undecidable', detail: string }}
+ * @returns {{ kind: 'readonly' } | { kind: 'targets', targets: string[] } | { kind: 'whole-tree', detail: string, phases?: string[], gitSubcommand?: string, repoOverride?: boolean, gitConfig?: boolean, destructiveRestore?: boolean } | { kind: 'unsafe', detail: string } | { kind: 'undecidable', detail: string }}
  */
 function classifyGitCommand(tokens, start, baseDir) {
   let index = start + 1;
@@ -3984,12 +4056,16 @@ function classifyGitCommand(tokens, start, baseDir) {
         // op-005 / P1-2：`git checkout -- .` 是**整树**写（旧实现按「目标 = 当前目录」
         // 处理 → exec_running 下放行，连 `.openfeel/**` 一起覆盖）。
         if (pathsAfterDashDash.length === 0 || pathsAfterDashDash.some(coversWholeTree)) {
-          return { kind: 'whole-tree', detail: `git ${subcommand} --` };
+          // v1.6.8 / REQ-092 D4：整树 checkout 还原（`.` / 无路径 / `:/` / `*` …）标记
+          // destructiveRestore → hook 任何相位 deny（不再走 allowsWholeTreeWrite 放行）。
+          return { kind: 'whole-tree', detail: `git ${subcommand} --`, destructiveRestore: true };
         }
         return { kind: 'targets', targets: pathsAfterDashDash };
       }
       if (positionals.length === 0) return { kind: 'readonly' };
-      if (positionals.some(coversWholeTree)) return { kind: 'whole-tree', detail: `git ${subcommand} .` };
+      if (positionals.some(coversWholeTree)) {
+        return { kind: 'whole-tree', detail: `git ${subcommand} .`, destructiveRestore: true };
+      }
       // `git checkout <path>`（无 `--`）= 还原该路径；分支名 → 整树切换
       if (positionals.length === 1 && /[\\/.]/.test(positionals[0])) {
         return { kind: 'targets', targets: [positionals[0]] };
@@ -3997,7 +4073,9 @@ function classifyGitCommand(tokens, start, baseDir) {
       return { kind: 'whole-tree', detail: `git ${subcommand} ${positionals[0]}` };
     }
     case 'restore': {
-      if (positionals.length === 0 || positionals.some(coversWholeTree)) return { kind: 'whole-tree', detail: 'git restore' };
+      if (positionals.length === 0 || positionals.some(coversWholeTree)) {
+        return { kind: 'whole-tree', detail: 'git restore', destructiveRestore: true };
+      }
       return { kind: 'targets', targets: positionals };
     }
     case 'reset': {
@@ -4112,7 +4190,7 @@ function classifyGitCommand(tokens, start, baseDir) {
  * @param {string} statement
  * @param {'bash'|'pwsh'|'cmd'} shell `cmd` 只用于 `.cmd` / `.bat` 正文（v1.6.1 fix 3）
  * @param {string} baseDir
- * @returns {{ targets: string[], wholeTree?: string, wholeTreePhases?: string[], wholeTreeGitSubcommand?: string, wholeTreeRepoOverride?: boolean, wholeTreeGitConfig?: boolean, blockedGit?: string, undecidable: boolean, detail: string }}
+ * @returns {{ targets: string[], wholeTree?: string, wholeTreePhases?: string[], wholeTreeGitSubcommand?: string, wholeTreeRepoOverride?: boolean, wholeTreeGitConfig?: boolean, wholeTreeDestructiveRestore?: boolean, blockedGit?: string, undecidable: boolean, detail: string }}
  */
 function analyzeShellStatement(statement, shell, baseDir, vars = new Map()) {
   const redirections = scanShellRedirections(statement);
@@ -4206,6 +4284,9 @@ function analyzeShellStatement(statement, shell, baseDir, vars = new Map()) {
           wholeTreeGitSubcommand: git.gitSubcommand,
           wholeTreeRepoOverride: git.repoOverride === true,
           wholeTreeGitConfig: git.gitConfig === true,
+          // v1.6.8 / REQ-092 D4：整树 checkout/restore 还原标记（与 classifyShellCommand 的
+          // whole-tree 重建两处必须同时改，否则字段丢失）。
+          wholeTreeDestructiveRestore: git.destructiveRestore === true,
           undecidable,
           detail,
         };
@@ -4341,7 +4422,7 @@ function analyzeShellStatement(statement, shell, baseDir, vars = new Map()) {
  * `releaseBumpNested:true`（不享受窗口放行）。`--publish` 等仍在 bump 之前判定。
  *
  * @param {{ command: string, baseDir: string, shell: 'bash'|'pwsh'|'cmd', depth?: number }} input
- * @returns {{ kind: 'indirect'|'openfeel-write'|'release-publish'|'release-bump'|'whole-tree'|'targets'|'undecidable'|'none'|'readonly-interpreter', detail: string, targets: string[], undecidable: boolean, phases?: string[], gitSubcommand?: string, repoOverride?: boolean, gitConfig?: boolean, wrapper?: { wrapper: string, scriptPath: string, class: string, reason: string }, releaseBumps?: Array<{ carrier: 'node' | 'pkg', exact: boolean, scriptPath?: string, packageManager?: string }>, releaseBumpNested?: boolean }}
+ * @returns {{ kind: 'indirect'|'openfeel-write'|'release-publish'|'release-bump'|'whole-tree'|'targets'|'undecidable'|'none'|'readonly-interpreter', detail: string, targets: string[], undecidable: boolean, phases?: string[], gitSubcommand?: string, repoOverride?: boolean, gitConfig?: boolean, destructiveRestore?: boolean, wrapper?: { wrapper: string, scriptPath: string, class: string, reason: string }, releaseBumps?: Array<{ carrier: 'node' | 'pkg', exact: boolean, scriptPath?: string, packageManager?: string }>, releaseBumpNested?: boolean }}
  */
 export function classifyShellCommand({ command, baseDir, shell, depth = 0 }) {
   const statements = splitShellStatements(command);
@@ -4428,6 +4509,19 @@ export function classifyShellCommand({ command, baseDir, shell, depth = 0 }) {
       if (writeApi !== null) {
         return { kind: 'indirect', detail: `${inline.tag} 含写操作 ${writeApi}`, targets: [], undecidable: false };
       }
+      // v1.6.8 / REQ-092 D1：node 内联/前置求值旗标（`--eval` / `-e` / `--print` / `-p`，
+      // 含 joined 形式）与 release 脚本同句出现 → 第 1 类硬拒（不再落第 4 类 warn 放行）。
+      // 只限 node 内联 + release.*js 候选；非 release 脚本仍按既有 F1 第 4 类处理。
+      // 真实 bump 已在上面 `release-bump` 先判、`--publish` 更先，不受影响。
+      const nodeInline = detectNodeInlineForm(statement);
+      if ((inline.tag === 'node -e' || nodeInline.hasInline) && statementHasReleaseScriptCandidate(statement)) {
+        return {
+          kind: 'indirect',
+          detail: `node 内联求值（${inline.tag}）与 release 脚本同句：${truncateCommand(statement, 160) ?? 'release.mjs'}`,
+          targets: [],
+          undecidable: false,
+        };
+      }
       // payload 只读，但**重定向**仍是写入形态（`node -e "console.log(1)" > src/x.ts`）
       for (const raw of scanShellRedirections(statement).targets) pushTarget(raw);
       // v1.6.9 / REQ-081-F1：同一语句里另有一个 `node <脚本>` 载体时，内联解释器不在
@@ -4438,8 +4532,29 @@ export function classifyShellCommand({ command, baseDir, shell, depth = 0 }) {
         detail = detail || `内联解释器不在命令位（${inline.tag}）且同句含包装脚本：不按只读放行`;
         continue;
       }
+      // 非 release 脚本的「内联 + 同句脚本」（含空格 `-e "…"` 让 scriptInvocation 为 null
+      // 的形态）：沿用既有 F1 第 4 类（至少 1 行 warn 审计），不静默放行。
+      if (inline.tag === 'node -e' && nodeInline.extraScript !== null) {
+        undecidable = true;
+        detail = detail || `内联解释器不在命令位（${inline.tag}）且同句含脚本（${nodeInline.extraScript}）：不按只读放行`;
+        continue;
+      }
       readonlyInterpreter = true;
       continue;
+    }
+
+    // v1.6.8 / REQ-092 D1：joined `-e"…"` 等形态让 maskQuoted 后的内联正则失配（inline===null），
+    // 但 token 层仍能识别「node 内联求值 + 同句 release 脚本候选」→ 同样第 1 类硬拒。
+    if (inline === null) {
+      const nodeInline = detectNodeInlineForm(statement);
+      if (nodeInline.hasInline && statementHasReleaseScriptCandidate(statement)) {
+        return {
+          kind: 'indirect',
+          detail: `node 内联求值（node -e）与 release 脚本同句：${truncateCommand(statement, 160) ?? 'release.mjs'}`,
+          targets: [],
+          undecidable: false,
+        };
+      }
     }
 
     // `-c` / `-Command` 包装器：递归解析内层命令
@@ -4616,6 +4731,8 @@ export function classifyShellCommand({ command, baseDir, shell, depth = 0 }) {
         gitSubcommand: analysis.wholeTreeGitSubcommand,
         repoOverride: analysis.wholeTreeRepoOverride === true,
         gitConfig: analysis.wholeTreeGitConfig === true,
+        // v1.6.8 / REQ-092 D4：与 analyzeShellStatement 的 whole-tree 返回同时透传。
+        destructiveRestore: analysis.wholeTreeDestructiveRestore === true,
         targets: [],
         // v1.5.12 / stage-127 C.1（v4-P0①）：这里**原先写死 false**，让
         // 「undecidable !== true」在 whole-tree 分支成为死条件 ——
@@ -5279,6 +5396,42 @@ function stripQuotedSegments(command) {
 }
 
 /**
+ * v1.6.8 / REQ-092 D2：解释器写特征只认**命令位**。
+ *
+ * 从分隔段的段首出发：跳过前导 `VAR=value` 赋值，再跳过包装器
+ * （`sudo` / `env` / `nohup` / `time` / `command` / `exec` / `builtin` / `doas`，复用
+ * `SHELL_WRAPPER_COMMANDS`）及其 `-` 旗标与后续赋值，看第一个剩下的非引号 token 是否
+ * ∈ `UNDECIDABLE_INTERPRETERS`。参数位裸词（`grep node README.md`、
+ * `Select-String -Pattern node file`、`Get-Content node`）不再被当作解释器。
+ *
+ * @param {Array<{ value: string, quoted: boolean }>} tokens 单个分隔段的 token（已小写）
+ * @returns {number} 命令位解释器的 token 下标；不是解释器命令位 → -1
+ */
+function interpreterCommandIndex(tokens) {
+  let index = 0;
+  for (;;) {
+    while (index < tokens.length
+      && !tokens[index].quoted
+      && /^[a-z_][a-z0-9_]*=/.test(tokens[index].value)) {
+      index += 1;
+    }
+    if (index >= tokens.length) return -1;
+    if (tokens[index].quoted) return -1;
+    if (UNDECIDABLE_INTERPRETERS.has(tokens[index].value)) return index;
+    if (!SHELL_WRAPPER_COMMANDS.has(commandNameOf(tokens[index].value))) return -1;
+    // 包装器前缀：跳过其 flag 与后续赋值（`sudo -E FOO=1 node …` / `env -i FOO=1 node …`）。
+    index += 1;
+    while (index < tokens.length) {
+      const next = tokens[index];
+      if (next.quoted) return -1;
+      if (next.value.startsWith('-')) { index += 1; continue; }
+      if (/^[a-z_][a-z0-9_]*=/.test(next.value)) { index += 1; continue; }
+      break;
+    }
+  }
+}
+
+/**
  * 解释器执行脚本 / 内联代码 → 写特征（REQ-077 T2）。
  *
  * 判定规则（按段扫描，`&&` / `;` / `|` 之后重新开始）：
@@ -5306,7 +5459,8 @@ function hasInterpreterWriteHint(text) {
     segment.push(token);
   }
   for (const tokens of segments) {
-    const index = tokens.findIndex((token) => !token.quoted && UNDECIDABLE_INTERPRETERS.has(token.value));
+    // v1.6.8 / REQ-092 D2：只认命令位（参数位裸词 `node` / `python` 不算解释器执行）。
+    const index = interpreterCommandIndex(tokens);
     if (index === -1) continue;
     const interpreter = tokens[index].value;
     const args = tokens.slice(index + 1);
@@ -5321,6 +5475,96 @@ function hasInterpreterWriteHint(text) {
     if (interpreter === 'node' && /bin[\\/]openfeel\.js$/i.test(positional.value)) continue;
     if (interpreter === 'npx' && positional.value === 'openfeel') continue;
     return true;
+  }
+  return false;
+}
+
+/** `Out-File` 的已知开关参数（不消费下一个 token）。 */
+const OUT_FILE_SWITCH_PARAMS = new Set([
+  'append', 'force', 'noclobber', 'whatif', 'confirm', 'verbose', 'debug',
+  'nonewline', 'passthru', 'asbytestream',
+]);
+
+/** `Out-File` 的已知取值参数（消费下一个 token，不是目标路径）。 */
+const OUT_FILE_VALUE_PARAMS = new Set(['encoding', 'width', 'inputobject']);
+
+/**
+ * v1.6.8 / REQ-092 D3：`Out-File` 的目标感知写特征。
+ *
+ * 仅当 `out-file` 位于命令位（分隔段段首，允许前导 `VAR=value` 赋值）时解析其目标：
+ * - 具名目标 `-FilePath` / `-Path` / `-LiteralPath`（支持 `-FilePath NUL`、`-FilePath:NUL`）；
+ * - 首个/全部位置参数（`Out-File NUL` / `Out-File $null` / `Out-File -Append NUL`）；
+ * - 目标去引号/小写后 ∈ `SHELL_NULL_TARGETS`（`nul` / `$null` / `/dev/null` / `con` …）
+ *   且**不存在任何真实目标** → 不算写特征（返回 false）；
+ * - `Out-File out.txt` / `Out-File NUL out.txt` / 无目标 / 未知参数 / 多目标歧义 → true（保守）。
+ * `-OutFile`（下载工具参数）不在放宽范围，由通用 cmdlets 子串规则保持 true。
+ *
+ * @param {string} patternText 已去引号（`''`）的小写命令文本
+ * @returns {boolean}
+ */
+function hasOutFileWriteHint(patternText) {
+  /** @type {Array<Array<{ value: string, quoted: boolean }>>} */
+  const segments = [];
+  let segment = [];
+  for (const token of tokenizeShellCommand(patternText)) {
+    if (token === '|SEP|') {
+      segments.push(segment);
+      segment = [];
+      continue;
+    }
+    segment.push(token);
+  }
+  segments.push(segment);
+  for (const tokens of segments) {
+    let start = 0;
+    while (start < tokens.length
+      && !tokens[start].quoted
+      && /^[a-z_][a-z0-9_]*=/.test(tokens[start].value)) {
+      start += 1;
+    }
+    if (start >= tokens.length) continue;
+    if (tokens[start].quoted || tokens[start].value !== 'out-file') continue;
+    const targets = [];
+    let ambiguous = false;
+    for (let index = start + 1; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (token.quoted) {
+        // stripQuotedSegments 已把引号内容抹成 `''`（空 token 不产出）：拿不到目标值 → 保守算写。
+        ambiguous = true;
+        continue;
+      }
+      const value = token.value;
+      if (value.startsWith('-') && value.length > 1) {
+        const colon = value.indexOf(':');
+        const name = colon === -1 ? value.slice(1) : value.slice(1, colon);
+        let paramValue = colon === -1 ? undefined : value.slice(colon + 1);
+        if (name === 'filepath' || name === 'path' || name === 'literalpath') {
+          if (paramValue === undefined) {
+            const next = tokens[index + 1];
+            if (next === undefined || next.quoted) {
+              ambiguous = true;
+              continue;
+            }
+            paramValue = next.value;
+            index += 1;
+          }
+          targets.push(paramValue);
+          continue;
+        }
+        if (OUT_FILE_SWITCH_PARAMS.has(name)) continue;
+        if (OUT_FILE_VALUE_PARAMS.has(name)) {
+          if (paramValue === undefined) index += 1;
+          continue;
+        }
+        // 未知参数（含 `-outfile` 之外的其它写法）保守算写。
+        ambiguous = true;
+        continue;
+      }
+      targets.push(value);
+    }
+    if (ambiguous) return true;
+    if (targets.length === 0) return true; // 无目标 / 缺失目标：保守算写
+    if (targets.some((target) => !SHELL_NULL_TARGETS.has(String(target).trim().toLowerCase()))) return true;
   }
   return false;
 }
@@ -5358,8 +5602,12 @@ export function hasWriteHint(command) {
   if (/(^|[^&<>=!-])>>?(?![&=])/.test(redirects)) return true;
   const padded = ` ${patternText} `;
   for (const word of UNDECIDABLE_WRITE_HINTS.cmdlets) {
+    // v1.6.8 / REQ-092 D3：`out-file` 改为目标感知（空设备目标不算写特征）；`-outfile`
+    // 等下载工具参数仍走通用子串规则保持 true。
+    if (word === 'out-file') continue;
     if (padded.includes(word)) return true;
   }
+  if (hasOutFileWriteHint(patternText)) return true;
   for (const dir of UNDECIDABLE_WRITE_HINTS.systemDirs) {
     if (padded.includes(dir)) return true;
   }
@@ -5538,10 +5786,12 @@ export function createOpenFeelGuard(options = {}) {
       // v1.6.1 / REQ-067 A67.1—A67.3：包装器脚本证据。命中 1/2 类时审计 `kind` 用
       // `class1`/`class2`（A67.1 的取证口径），其余仍用原分类 kind（none/undecidable/…）。
       const wrapperDetail = classification.wrapper ?? null;
-      const auditKind = wrapperDetail !== null
-        && (wrapperDetail.class === 'class1' || wrapperDetail.class === 'class2')
-        ? wrapperDetail.class
-        : classification.kind;
+      const auditKind = classification.kind === 'whole-tree' && classification.destructiveRestore === true
+        ? 'git-restore-whole-tree'
+        : wrapperDetail !== null
+          && (wrapperDetail.class === 'class1' || wrapperDetail.class === 'class2')
+          ? wrapperDetail.class
+          : classification.kind;
       const recordShellAudit = (event) => recordGuardAudit(normalizedCwd, {
         tool: name,
         cwdSource,
@@ -5691,6 +5941,16 @@ export function createOpenFeelGuard(options = {}) {
       }
       // 第 2 类：git 整树工作区写（需要相位 + `.openfeel/**` 无差异，见 P1-2 / P1-4）
       if (classification.kind === 'whole-tree') {
+        // v1.6.8 / REQ-092 D4：整树 `git checkout` / `git restore`（`.` / 无路径 / whole-tree
+        // 目标）会覆盖/丢弃工作区源码与 `.openfeel/**` 未提交改动 → 任何相位（含
+        // exec_running）一律 deny，不走 allowsWholeTreeWrite / openfeelTreeDirty / 放行。
+        // 单文件/单目录路径（targets）与 `git checkout <branch>`（未标记）保持既有语义不变。
+        if (classification.destructiveRestore === true) {
+          return denyDecidable('shell-git-restore-whole-tree', t(
+            `OpenFeel 写入门禁：整树 git 还原命令（${classification.detail}）会覆盖/丢弃工作区源码与 .openfeel/** 的未提交改动，任何相位（含 exec_running）都不放行。请改用单文件/单目录路径（\`git checkout -- <单文件>\` / \`git restore <文件>\`），或由用户自行处理。`,
+            `OpenFeel write guard: whole-tree git restore commands (${classification.detail}) overwrite/discard worktree sources and uncommitted .openfeel/** changes, so they are refused in every phase (including exec_running). Use a single-file/single-directory path (\`git checkout -- <file>\` / \`git restore <file>\`), or let the user handle it.`,
+          ), []);
+        }
         if (!allowsWholeTreeWrite(resolvedCwd, enforce, classification.phases)) {
           // v1.5.12 / stage-127 §3-C（C.5/C.6）+ op-004 复审修正：无 `exec_running` /
           // `review_passed` / `test_passed` / `archiving` 阶段时，只给「单条、直接、纯

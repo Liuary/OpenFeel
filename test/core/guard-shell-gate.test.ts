@@ -109,6 +109,13 @@ describe('hasWriteHint（REQ-077 B3a 矩阵）', () => {
       "Select-String -Pattern 'node' a.txt",
       'Get-ChildItem 2>$null',
       'command > NUL',
+      // v1.6.8 / REQ-092 ②：参数位裸词 `node` 不是解释器执行（只认命令位）
+      'grep node README.md',
+      'Get-Content node',
+      'Select-String -Pattern node file',
+      'Get-Content a | Select-String node',
+      'echo node',
+      'ls node',
     ]) {
       expect(hasWriteHint(command), command).toBe(false);
     }
@@ -126,6 +133,13 @@ describe('hasWriteHint（REQ-077 B3a 矩阵）', () => {
       'tar xf a.tar -C /etc/',
       'sudo apt-get install x',
       'chmod +x run.sh',
+      // v1.6.8 / REQ-092 ②：命令位解释器（含包装器前缀 / 管道段首）仍是写特征
+      'node scripts/x.js',
+      'node -e "console.log(1)"',
+      'node --eval=1 x',
+      'sudo node scripts/x.js',
+      'FOO=1 node x.js',
+      'Get-Content a | node scripts/x.js',
     ]) {
       expect(hasWriteHint(command), command).toBe(true);
     }
@@ -172,6 +186,33 @@ describe('hasWriteHint（REQ-077 B3a 矩阵）', () => {
   it('解释器只有版本 / 纯 flag → false（不把 python --version 当写）', () => {
     for (const command of ['python --version', 'node --version', 'node -v', 'bash -l']) {
       expect(hasWriteHint(command), command).toBe(false);
+    }
+  });
+
+  it('空设备 Out-File 不算写特征；真实目标/缺失目标仍算写（REQ-092 ③）', () => {
+    for (const command of [
+      'Get-Content a | Out-File NUL',
+      'Out-File -FilePath NUL',
+      'Out-File $null',
+      'Out-File -FilePath $null',
+      'Out-File -Append NUL',
+      'Out-File -FilePath:NUL',
+      'Get-Content a > NUL',
+    ]) {
+      expect(hasWriteHint(command), command).toBe(false);
+    }
+    for (const command of [
+      'Out-File out.txt',
+      'Get-Content a | Out-File out.txt',
+      'Out-File -FilePath out.txt',
+      'Out-File NUL out.txt',
+      'Out-File',
+      'Set-Content a.txt x',
+      'Tee-Object out.txt',
+      'Out-File NUL > out.txt',
+      'Get-Content a | Out-File NUL out.txt',
+    ]) {
+      expect(hasWriteHint(command), command).toBe(true);
     }
   });
 });
@@ -552,15 +593,17 @@ describe('release 白名单：重定向 / 管道（v1.6.9 / REQ-081）', () => {
     }
   });
 
-  it('同句含 `node <脚本>` 时非命令位 `node -e` 不再零审计放行（REQ-081-F1）', () => {
+  it('与 release 脚本同句的内联 `node -e` 硬拒 `shell-indirect-exec`（REQ-092 ① 加强 REQ-081-F1）；单独只读内联仍零审计', () => {
     const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
-    expect(
-      guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run 2>&1 | node -e "1" --publish')),
-    ).toBeUndefined();
+    const message = guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run 2>&1 | node -e "1" --publish'));
+    expect(typeof message).toBe('string');
     const rows = auditLines(cwd);
     expect(rows).toHaveLength(1);
-    expect(rows[0].decision).toBe('warn');
-    expect(rows[0].kind).toBe('undecidable');
+    expect(rows[0].event).toBe('guard_deny');
+    expect(rows[0].decision).toBe('deny');
+    expect(rows[0].kind).toBe('indirect');
+    expect(rows[0].reason).toBe('shell-indirect-exec');
+    expect(rows.some((row) => row.event === 'guard_shell_unresolved')).toBe(false);
     // 单独只读内联仍零审计（不误伤日常诊断）
     expect(guard(shellExecution(cwd, 'node -e "console.log(1)"'))).toBeUndefined();
     expect(auditLines(cwd)).toHaveLength(1);
@@ -1085,17 +1128,26 @@ describe('发布窗口内可自动化、窗口外 deny；publish 参数仍硬拒
         expect(row.detail?.reason, `${label}: ${command}`).not.toBe('release-dry-run-allowlisted');
         expect(row.detail?.reason, `${label}: ${command}`).not.toBe('release-bump-allowlisted');
       }
-      // `--eval=1`：内联解释器分支回落既有第 4 类告警（不拿任何 allowlist reason、不写窗口 allow）
+      // v1.6.8 / REQ-092 ①：`--eval=1` 等 node 内联求值与 release 脚本同句 → 硬拒
+      // `shell-indirect-exec`/`indirect`（不再回落第 4 类 warn；不拿任何 allowlist reason）
       for (const command of [
         'node --eval=1 scripts/release.mjs --dry-run',
         'node --eval=1 scripts/release.mjs --dry-run --bump patch',
       ]) {
-        guard(shellExecution(cwd, command));
+        const message = guard(shellExecution(cwd, command));
+        expect(typeof message, `${label}: ${command}`).toBe('string');
+        expect(String(message).length, `${label}: ${command}`).toBeGreaterThan(0);
         const row = auditLines(cwd).at(-1)!;
-        expect(row.event, `${label}: ${command}`).not.toBe('guard_allow');
+        expect(row.event, `${label}: ${command}`).toBe('guard_deny');
+        expect(row.decision, `${label}: ${command}`).toBe('deny');
+        expect(row.reason, `${label}: ${command}`).toBe('shell-indirect-exec');
+        expect(row.kind, `${label}: ${command}`).toBe('indirect');
+        expect(row.event, `${label}: ${command}`).not.toBe('guard_shell_unresolved');
         expect(row.reason, `${label}: ${command}`).not.toBe('shell-release-bump-window');
         expect(row.detail?.reason, `${label}: ${command}`).not.toBe('release-dry-run-allowlisted');
         expect(row.detail?.reason, `${label}: ${command}`).not.toBe('release-bump-allowlisted');
+        expect(readGuardState(cwd)?.lastDecision?.decision, `${label}: ${command}`).toBe('deny');
+        expect(readGuardState(cwd)?.lastDecision?.reason, `${label}: ${command}`).toBe('shell-indirect-exec');
       }
       // 正例回归：干净 dry-run（含段首纯重定向与只读管道尾）仍走既有白名单
       expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run')), label).toBeUndefined();
@@ -1167,6 +1219,181 @@ describe('发布窗口内可自动化、窗口外 deny；publish 参数仍硬拒
       expect(row.reason, label).not.toBe('shell-release-bump-window');
       expect(guard(shellExecution(cwd, 'npm run release -- --bump patch --dry-run')), label).toBeUndefined();
       expect(auditLines(cwd).at(-1)?.reason, label).not.toBe('shell-release-bump-window');
+    }
+  });
+});
+
+/**
+ * v1.6.8 / REQ-092：guard 误判与口径收口（四项）。
+ * ① node 内联/前置求值与 release 脚本同句的 dry-run 形态 → 硬拒 `shell-indirect-exec`/`indirect`；
+ * ③ `Out-File` 空设备目标（NUL/$null）→ `shell-no-write`/`none`，真实目标仍按 targets/相位；
+ * ④ 整树 `git checkout`/`git restore` → 任何相位 deny `shell-git-restore-whole-tree`/`git-restore-whole-tree`。
+ * （② `hasWriteHint` 只认命令位由 hasWriteHint 纯函数矩阵覆盖。）
+ */
+describe('REQ-092：guard 误判与口径收口（①内联+release 硬拒 / ③Out-File 空设备 / ④整树还原）', () => {
+  const tracked: string[] = [];
+
+  function workspaceFor(stages: string[] = []): string {
+    const dir = makeReleaseWorkspace(stages, null);
+    tracked.push(dir);
+    return dir;
+  }
+
+  afterEach(() => {
+    while (tracked.length > 0) {
+      const dir = tracked.pop()!;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('① 内联求值与 release 脚本同句 → deny shell-indirect-exec/indirect（exec_running & plan_pending）；正例/真实 bump/非 release 不误伤', () => {
+    const commands = [
+      'node --eval=1 scripts/release.mjs --dry-run',
+      'node --eval=1 scripts/release.mjs --dry-run --bump patch',
+      'node --eval=1 scripts/release.mjs --bump patch --dry-run',
+      'node --eval 1 scripts/release.mjs --dry-run',
+      'node --print=1 scripts/release.mjs --dry-run',
+      'node -p "1" scripts/release.mjs --dry-run',
+      'node -e "1" scripts/release.mjs --dry-run',
+      'node -e"1" scripts/release.mjs --dry-run --bump patch',
+    ];
+    for (const stages of [['exec_running'], ['plan_pending']]) {
+      const label = stages[0];
+      const cwd = workspaceFor(stages);
+      const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+      for (const command of commands) {
+        const message = guard(shellExecution(cwd, command));
+        expect(typeof message, `${label}: ${command}`).toBe('string');
+        expect(String(message).length, `${label}: ${command}`).toBeGreaterThan(0);
+        const row = auditLines(cwd).at(-1)!;
+        expect(row.event, `${label}: ${command}`).toBe('guard_deny');
+        expect(row.decision, `${label}: ${command}`).toBe('deny');
+        expect(row.reason, `${label}: ${command}`).toBe('shell-indirect-exec');
+        expect(row.kind, `${label}: ${command}`).toBe('indirect');
+        expect(row.reason, `${label}: ${command}`).not.toBe('shell-undecidable');
+        expect(row.reason, `${label}: ${command}`).not.toBe('shell-release-bump-window');
+        expect(row.detail?.reason, `${label}: ${command}`).not.toBe('release-dry-run-allowlisted');
+        expect(row.detail?.reason, `${label}: ${command}`).not.toBe('release-bump-allowlisted');
+        expect(readGuardState(cwd)?.lastDecision?.reason, `${label}: ${command}`).toBe('shell-indirect-exec');
+      }
+      // 干净 dry-run 正例仍走既有白名单
+      expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.detail?.reason, label).toBe('release-dry-run-allowlisted');
+      expect(guard(shellExecution(cwd, 'node scripts/release.mjs --dry-run --bump patch')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.detail?.reason, label).toBe('release-bump-allowlisted');
+      expect(guard(shellExecution(cwd, 'node scripts/release.mjs --bump patch --dry-run 2>&1 | Select-Object -First 2')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.detail?.reason, label).toBe('release-bump-allowlisted');
+      // 真实 bump 仍先走 release-bump（不变成 shell-indirect-exec）
+      const bumpMessage = guard(shellExecution(cwd, 'node --eval=1 scripts/release.mjs --bump patch --confirm'));
+      expect(typeof bumpMessage, label).toBe('string');
+      expect(auditLines(cwd).at(-1)?.kind, label).toBe('release-bump');
+      expect(auditLines(cwd).at(-1)?.reason, label).toBe('shell-release-bump');
+      // 非 release 脚本的「内联 + 脚本同句」仍按既有 F1 第 4 类（warn）
+      expect(guard(shellExecution(cwd, 'node -e "console.log(1)" scripts/other.mjs')), label).toBeUndefined();
+      const otherRow = auditLines(cwd).at(-1)!;
+      expect(otherRow.event, label).toBe('guard_shell_unresolved');
+      expect(otherRow.decision, label).toBe('warn');
+      expect(otherRow.kind, label).toBe('undecidable');
+      expect(otherRow.reason, label).toBe('shell-undecidable');
+      // 单独只读内联零审计
+      const before = auditLines(cwd).length;
+      expect(guard(shellExecution(cwd, 'node -e "console.log(1)"')), label).toBeUndefined();
+      expect(auditLines(cwd).length, label).toBe(before);
+    }
+  });
+
+  it('③ Out-File 空设备目标 → allow shell-no-write/none（exec_running & plan_pending）；真实目标仍按 targets/相位判定', () => {
+    for (const stages of [['exec_running'], ['plan_pending']]) {
+      const label = stages[0];
+      const cwd = workspaceFor(stages);
+      const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+      const pwshExec = (command: string) => ({ name: 'pwsh', arguments: { command }, agent: { session: { header: { cwd } } } });
+      for (const command of [
+        'Get-Content a | Out-File NUL',
+        'Out-File NUL',
+        'Out-File -FilePath NUL',
+        'Out-File $null',
+        'Out-File -FilePath $null',
+        'Out-File -Append NUL',
+        'Out-File -FilePath:NUL',
+      ]) {
+        expect(guard(pwshExec(command)), `${label}: ${command}`).toBeUndefined();
+        const row = auditLines(cwd).at(-1)!;
+        expect(row.event, `${label}: ${command}`).toBe('guard_allow');
+        expect(row.decision, `${label}: ${command}`).toBe('allow');
+        expect(row.reason, `${label}: ${command}`).toBe('shell-no-write');
+        expect(row.kind, `${label}: ${command}`).toBe('none');
+      }
+      // 真实目标：src/out.txt 走 targets + 相位（exec_running 允许 / plan_pending 拒绝 phase）
+      const realMessage = guard(pwshExec('Get-Content a | Out-File src/out.txt'));
+      const realRow = auditLines(cwd).at(-1)!;
+      expect(realRow.kind, label).toBe('targets');
+      expect(realRow.reason, label).not.toBe('shell-no-write');
+      if (label === 'exec_running') {
+        expect(realMessage, label).toBeUndefined();
+        expect(realRow.event, label).toBe('guard_allow');
+      } else {
+        expect(typeof realMessage, label).toBe('string');
+        expect(realRow.event, label).toBe('guard_deny');
+        expect(realRow.reason, label).toBe('phase');
+      }
+      // Out-File NUL src/out.txt：NUL 被过滤，真实目标仍参与判定（不是 shell-no-write）
+      const mixedMessage = guard(pwshExec('Out-File NUL src/out.txt'));
+      const mixedRow = auditLines(cwd).at(-1)!;
+      expect(mixedRow.kind, label).toBe('targets');
+      expect(mixedRow.reason, label).not.toBe('shell-no-write');
+      if (label === 'exec_running') expect(mixedMessage, label).toBeUndefined();
+      else expect(typeof mixedMessage, label).toBe('string');
+    }
+  });
+
+  it('④ 整树 git checkout/restore → deny shell-git-restore-whole-tree/git-restore-whole-tree（exec_running/archiving/plan_pending）；checkout main/单文件/只读保持', () => {
+    for (const stages of [['exec_running'], ['archiving'], ['plan_pending']]) {
+      const label = stages[0];
+      const cwd = workspaceFor(stages);
+      const guard = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN' });
+      for (const command of [
+        'git checkout -- .',
+        'git checkout .',
+        'git checkout --',
+        'git checkout -- :/',
+        'git restore .',
+        'git restore',
+        'git restore -- .',
+        'git restore :/',
+        'git checkout HEAD -- .',
+      ]) {
+        const message = guard(shellExecution(cwd, command));
+        expect(typeof message, `${label}: ${command}`).toBe('string');
+        const row = auditLines(cwd).at(-1)!;
+        expect(row.event, `${label}: ${command}`).toBe('guard_deny');
+        expect(row.decision, `${label}: ${command}`).toBe('deny');
+        expect(row.reason, `${label}: ${command}`).toBe('shell-git-restore-whole-tree');
+        expect(row.kind, `${label}: ${command}`).toBe('git-restore-whole-tree');
+        expect(row.paths, `${label}: ${command}`).toEqual([]);
+        expect(row.reason, `${label}: ${command}`).not.toBe('git-worktree-write');
+        expect(row.reason, `${label}: ${command}`).not.toBe('shell-git-whole-tree');
+        expect(readGuardState(cwd)?.lastDecision?.reason, `${label}: ${command}`).toBe('shell-git-restore-whole-tree');
+      }
+      // 只读 / 分支切换 / 单文件在 exec_running 保持既有语义
+      expect(guard(shellExecution(cwd, 'git status')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.reason, label).toBe('shell-no-write');
+      expect(guard(shellExecution(cwd, 'git checkout -b feature-x')), label).toBeUndefined();
+      expect(auditLines(cwd).at(-1)?.reason, label).toBe('shell-no-write');
+      if (label === 'exec_running') {
+        expect(guard(shellExecution(cwd, 'git checkout main')), label).toBeUndefined();
+        expect(auditLines(cwd).at(-1)?.reason, label).toBe('git-worktree-write');
+        for (const command of ['git checkout -- src/a.ts', 'git checkout -- src/', 'git restore src/a.ts']) {
+          expect(guard(shellExecution(cwd, command)), command).toBeUndefined();
+          const row = auditLines(cwd).at(-1)!;
+          expect(row.reason, command).not.toBe('shell-git-restore-whole-tree');
+          expect(row.reason, command).not.toBe('shell-git-whole-tree');
+        }
+      } else if (label === 'plan_pending') {
+        const single = guard(shellExecution(cwd, 'git checkout -- src/a.ts'));
+        expect(typeof single, label).toBe('string');
+        expect(auditLines(cwd).at(-1)?.reason, label).toBe('phase');
+      }
     }
   });
 });

@@ -132,6 +132,15 @@ function stripAllGlobalMarkers(): void {
   }
 }
 
+/**
+ * v1.6.8 / REQ-091：并行负载下已知慢用例的显式超时。
+ * `updateProject` 每次真实写盘都向隔离临时 HOME 部署约 34 个 agent/skill/AGENTS/配置文件，
+ * 多次调用（≥2 次）的用例与重模块加载用例在并行负载下曾撞 Vitest 默认 5s 超时（单跑绿）；
+ * 仅对这些已知慢用例放宽到 30_000ms（单跑实测最慢约 1.8s，≈16× 余量），其余用例保持默认 5s 灵敏度。
+ * 不改用例名、函数体、断言与 isolation；产品逻辑零改动。
+ */
+const SLOW_UPDATE_TEST_TIMEOUT_MS = 30_000;
+
 describe('updateProject', () => {
   let tmpDir: string;
   let homeDir: string;
@@ -332,7 +341,7 @@ describe('updateProject', () => {
     // 33 全局部署文件（10 agents + 22 skills + 1 全局 AGENTS.md）+ 项目 opencode.jsonc = 34
     // （全局 opencode.jsonc 走 merge + state hash，不计入返回列表）
     expect(result2.skipped.length).toBe(34);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('手动修改全局 agent（无标记）第二次 update 追加受管区而非冲突（三态）', () => {
     updateProject(tmpDir);
@@ -352,7 +361,7 @@ describe('updateProject', () => {
     expect(content.startsWith('modified content')).toBe(true);
     expect(content).toContain('<!-- openfeel:begin -->');
     expect(content).toContain('你是 openfeel-planner（计划官）');
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('REV-001（三态）：追加后 hash 同步更新到全局 state，第三次走区内替换（updated）', () => {
     updateProject(tmpDir);
@@ -376,7 +385,7 @@ describe('updateProject', () => {
     const content3 = readFileSync(plannerPath, 'utf-8');
     expect(content3).toContain('你是 openfeel-planner（计划官）');
     expect(content3).toContain('user modified openfeel-planner');
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('REV-003 场景 2：空全局 state 文件行为同首次 update', () => {
     const globalOpenfeelDir = join(mockHome.dir, '.openfeel');
@@ -415,7 +424,7 @@ describe('updateProject', () => {
     expect(existsSync(join(mockHome.dir, '.openfeel', 'update_conflicts'))).toBe(false);
     // 区外用户内容保留
     expect(readFileSync(plannerPath, 'utf-8').startsWith('user modified openfeel-planner')).toBe(true);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('无冲突时不写入 update_conflicts/ 目录', () => {
     updateProject(tmpDir);
@@ -537,7 +546,7 @@ describe('updateProject', () => {
     const { program } = await import('../../src/cli/index.js');
     const commands = program.commands.map((cmd: { name: () => string }) => cmd.name());
     expect(commands).toContain('update');
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('saveUpdateState 写出合法 JSON（原子写）', () => {
     // 覆盖 createUpdateState 使用 mock homedir 下的临时项目（getStatePath 用 projectPath，无全局依赖）
@@ -581,7 +590,7 @@ describe('updateProject', () => {
     expect(after).toContain('你是 Feel');
     // 区外后缀逐字符保留
     expect(after).toContain('\n## 用户自定义区外内容\n用户段落\n');
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('含标记且区内与 incoming 一致 → skipped（REV-901）', () => {
     updateProject(tmpDir);
@@ -592,7 +601,7 @@ describe('updateProject', () => {
     expect(result2.skipped).toContain(feelPath);
     expect(result2.updated).not.toContain(feelPath);
     expect(readFileSync(feelPath, 'utf-8')).toBe(before);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('无标记 + hash 匹配 → adopt（写带标记新框架内容，updated）', () => {
     const feelPath = join(globalAgentsDir(), 'feel.md');
@@ -648,7 +657,7 @@ describe('updateProject', () => {
     expect(infos).toContain('## 备份');
     expect(infos).toContain('来源: update');
     expect(infos).toContain(feelPath);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('stage-46：全新 HOME 的 created 路径不产生备份', () => {
     updateProject(tmpDir);
@@ -665,7 +674,7 @@ describe('updateProject', () => {
     expect(infos).toContain('## 备份');
     expect(infos).toContain('来源: update');
     expect(infos).toContain(globalJsoncPath());
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('stage-46：备份失败 → 目标未写入 + anomaly(backup_failed) + skipped', () => {
     updateProject(tmpDir);
@@ -688,7 +697,7 @@ describe('updateProject', () => {
     } finally {
       warnSpy.mockRestore();
     }
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('stage-47/REV-011：全局 jsonc 备份失败 → 跳过 jsonc 写 + anomaly(backup_failed) + 继续其余步骤', () => {
     updateProject(tmpDir);
@@ -709,7 +718,7 @@ describe('updateProject', () => {
     } finally {
       warnSpy.mockRestore();
     }
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('无标记 + 无 state 记录 → 追加受管区 + update_infos.md；二次 update 幂等（N2）', () => {
     const feelPath = join(globalAgentsDir(), 'feel.md');
@@ -727,7 +736,7 @@ describe('updateProject', () => {
     const result2 = updateProject(tmpDir);
     expect(result2.appended).not.toContain(feelPath);
     expect(readFileSync(feelPath, 'utf-8').match(/<!-- openfeel:begin -->/g)?.length).toBe(1);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('malformed（两对标记）→ 不写盘不追加，记 anomaly，结果 skipped（REV-1001）', () => {
     const feelPath = join(globalAgentsDir(), 'feel.md');
@@ -754,7 +763,7 @@ describe('updateProject', () => {
     const result3 = updateProject(tmpDir);
     expect(result3.skipped).not.toContain(feelPath);
     expect(result3.updated).toContain(feelPath);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('conflicts 恒空（三态下无标记 hash 不匹配改为追加）', () => {
     const result = updateProject(tmpDir);
@@ -779,7 +788,7 @@ describe('updateProject', () => {
     const after = readFileSync(feelPath, 'utf-8');
     expect(after.startsWith(before)).toBe(true);
     expect(after).toContain('<!-- openfeel:begin -->');
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('含标记 agent 文件：框架字段覆盖 + 用户自定义字段保留（frontmatter 合并）', () => {
     updateProject(tmpDir);
@@ -797,7 +806,7 @@ describe('updateProject', () => {
     // 框架字段覆盖用户篡改值
     expect(after).not.toContain('OLD-USER-DESCRIPTION');
     expect(after).toMatch(/^description: openfeel-planner/m);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('存量项目 AGENTS.md 不纳入 update state（update 不再管理项目 AGENTS.md）', () => {
     writeFileSync(join(tmpDir, 'AGENTS.md'), '# 用户项目约束\n', 'utf-8');
@@ -830,7 +839,7 @@ describe('updateProject', () => {
     // model 未被覆盖 ⇒ 内容无变化 ⇒ skipped（无多余写盘/备份）
     expect(result.skipped).toContain(p);
     expect(result.updated).not.toContain(p);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('stage-94：claude 侧 agent 已有 model 键 → 再部署保留（正文随模板更新仍生效）', () => {
     updateProject(tmpDir, ['claude'], 'zh-CN', {});
@@ -853,7 +862,7 @@ describe('updateProject', () => {
     // 正文随模板更新仍生效（受管区在位）
     expect(after).toContain('<!-- openfeel:begin -->');
     expect(result.updated).toContain(p);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('stage-94/v1.6.3：模板无 model 键 → 再部署不补写（键级「无则创建」退化为「不创建」）', () => {
     updateProject(tmpDir);
@@ -867,7 +876,7 @@ describe('updateProject', () => {
     expect(after, '框架不补写 model').not.toMatch(/^model:/m);
     expect(after).toBe(before);
     expect(result.skipped).toContain(p);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('stage-94/v1.6.3：opencode agent 既有部署文件不含 model（框架默认值不传播）+ 幂等 skipped', () => {
     updateProject(tmpDir);
@@ -881,7 +890,7 @@ describe('updateProject', () => {
     const after = readFileSync(p, 'utf-8');
     expect(after).toBe(before);
     expect(result.skipped).toContain(p);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('stage-94 阴性：白名单外键（description）用户篡改仍被框架覆盖', () => {
     updateProject(tmpDir);
@@ -894,7 +903,7 @@ describe('updateProject', () => {
     const after = readFileSync(p, 'utf-8');
     expect(after, '框架主权键仍覆盖').not.toContain('OLD-USER-DESCRIPTION');
     expect(after).toMatch(/^description: openfeel-schemer/m);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('stage-94/v1.6.3 阴性：default 层写入路径已移除，用户主权键保护只在部署白名单面成立', () => {
     // 对照取证：default 层的框架源写入 helper（frontmatter / opencode-config.ts）已在 v1.6.3 / REQ-070 删除；
@@ -950,7 +959,7 @@ describe('updateProject', () => {
       warnSpy.mockRestore();
       logSpy.mockRestore();
     }
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   // ── stage-71/T4：supportedTools 正式化 + R-5 守卫 ──
 
@@ -1015,7 +1024,7 @@ describe('updateProject', () => {
     const after = readFileSync(getClaudeMdPath(), 'utf-8');
     expect(after.startsWith(outside)).toBe(true);
     expect(after).not.toContain('TAMPER');
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('stage-71/T3：CLAUDE.md malformed（两对标记）→ skipped + anomaly，不写盘', () => {
     updateProject(tmpDir, ['claude']);
@@ -1031,7 +1040,7 @@ describe('updateProject', () => {
     expect(readFileSync(getClaudeMdPath(), 'utf-8')).toBe(malformed);
     const infos = readFileSync(updateInfosPath(), 'utf-8');
     expect(infos).toContain('CLAUDE.md');
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   it('stage-71/T3：二次 updateProject([claude]) → skipped === 34 幂等', () => {
     updateProject(tmpDir, ['claude']);
@@ -1039,7 +1048,7 @@ describe('updateProject', () => {
     expect(r2.created).toHaveLength(0);
     expect(r2.updated).toHaveLength(0);
     expect(r2.skipped.length).toBe(34);
-  });
+  }, SLOW_UPDATE_TEST_TIMEOUT_MS);
 
   // ── stage-73/T6：settings.json 注入（update 侧） ──
 

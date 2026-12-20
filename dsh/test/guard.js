@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { classifyShellCommand, clearGuardCache, createOpenFeelGuard, isPresentationalAssetPath, normalizeForComparison, parsePatchTargets, resolveGuardCwd } from '../lib/guard.js';
+import { classifyShellCommand, clearGuardCache, createOpenFeelGuard, hasWriteHint, isPresentationalAssetPath, normalizeForComparison, parsePatchTargets, resolveGuardCwd } from '../lib/guard.js';
 import { touchSession } from '../lib/adapters/sessions.js';
 import { appendDispatch } from '../lib/adapters/dispatch-ledger.js';
 import {
@@ -1692,19 +1692,44 @@ check('P1-2：整树 git 写在 `.openfeel/**` 有未提交差异时拒（exec_r
   const repo = gitProject('op005-whole-tree-dirty', execFlow);
   if (repo === null) return; // 无 git → 跳过
   const { dir, git } = repo;
-  // 干净工作区：整树写放行
-  assert.equal(projectOnly(shellExec('bash', dir, 'git checkout -- .')), undefined);
+  // 干净工作区：整树写放行（reset --hard 仍走既有整树写门）
+  assert.equal(projectOnly(shellExec('bash', dir, 'git reset --hard')), undefined);
+  // v1.6.8 / REQ-092 D4：整树 checkout 还原在任何相位（含干净树的 exec_running）一律 deny
+  {
+    const message = projectOnly(shellExec('bash', dir, 'git checkout -- .'));
+    assert.equal(typeof message, 'string');
+    assert.match(String(message), /整树 git 还原命令/);
+    const row = readAudit(dir).at(-1);
+    assert.equal(row.event, 'guard_deny');
+    assert.equal(row.decision, 'deny');
+    assert.equal(row.reason, 'shell-git-restore-whole-tree');
+    assert.equal(row.kind, 'git-restore-whole-tree');
+  }
   // 直接改 `.openfeel/flow.json`（模拟 CLI/其它进程写入）→ 整树写会覆盖流程状态 → 拒
   tamperFile(join(dir, '.openfeel', 'flow.json'), (raw) => { raw.__dirty = true; });
   clearGuardCache();
   for (const command of ['git checkout -- .', 'git reset --hard', 'git stash pop', 'git clean -fdx']) {
     assert.equal(typeof projectOnly(shellExec('bash', dir, command)), 'string', command);
+    const row = readAudit(dir).at(-1);
+    if (command === 'git checkout -- .') {
+      assert.equal(row.reason, 'shell-git-restore-whole-tree', command);
+      assert.equal(row.kind, 'git-restore-whole-tree', command);
+    } else {
+      assert.equal(row.reason, 'shell-git-whole-tree-dirty', command);
+    }
   }
   assert.match(String(projectOnly(shellExec('bash', dir, 'git reset --hard'))), /未提交的改动|commit/);
-  // 提交后恢复干净 → 放行
+  // 提交后恢复干净 → reset --hard 仍放行；整树 checkout 依旧任何相位 deny
   git('add', '-A');
   git('commit', '-m', 'state change');
-  assert.equal(projectOnly(shellExec('bash', dir, 'git checkout -- .')), undefined);
+  assert.equal(projectOnly(shellExec('bash', dir, 'git reset --hard')), undefined);
+  {
+    const message = projectOnly(shellExec('bash', dir, 'git checkout -- .'));
+    assert.equal(typeof message, 'string');
+    const row = readAudit(dir).at(-1);
+    assert.equal(row.reason, 'shell-git-restore-whole-tree');
+    assert.equal(row.kind, 'git-restore-whole-tree');
+  }
 });
 
 check('P1-3：`git stash`（push / 无 action）判整树写，`list`/`show` 仍只读', () => {
@@ -2226,7 +2251,7 @@ check('P2：pwsh 解析器继承 POSIX 写命令集（touch / sed -i）', () => 
 
 // ── op-006：复审剩余 P1/P2（未跟踪文件 / .NET 正向判定 / formatter 只读）──────
 
-check('P1-1：`git clean -fdx` 在 `.openfeel/**` 有未跟踪文件时拒（checkout 不受影响）', () => {
+check('P1-1：`git clean -fdx` 在 `.openfeel/**` 有未跟踪文件时拒（整树 checkout 任何相位拒；reset 不受未跟踪影响）', () => {
   const repo = gitProject('op006-clean-untracked', execFlow);
   if (repo === null) return; // 无 git → 跳过
   const { dir } = repo;
@@ -2237,8 +2262,17 @@ check('P1-1：`git clean -fdx` 在 `.openfeel/**` 有未跟踪文件时拒（che
   const denied = projectOnly(shellExec('bash', dir, 'git clean -fdx'));
   assert.equal(typeof denied, 'string');
   assert.match(String(denied), /未提交的改动|commit/);
-  // checkout / reset 不动未跟踪文件 → 不因此被误拒
-  assert.equal(projectOnly(shellExec('bash', dir, 'git checkout -- .')), undefined);
+  // v1.6.8 / REQ-092 D4：整树 checkout 任何相位 deny（不再因「不动未跟踪文件」放行）
+  {
+    const checkoutDenied = projectOnly(shellExec('bash', dir, 'git checkout -- .'));
+    assert.equal(typeof checkoutDenied, 'string');
+    const row = readAudit(dir).at(-1);
+    assert.equal(row.event, 'guard_deny');
+    assert.equal(row.decision, 'deny');
+    assert.equal(row.reason, 'shell-git-restore-whole-tree');
+    assert.equal(row.kind, 'git-restore-whole-tree');
+  }
+  // reset 不动未跟踪文件 → 仍按既有整树写门放行
   assert.equal(projectOnly(shellExec('bash', dir, 'git reset --hard')), undefined);
   // `stash -u` 会收走未跟踪文件 → 拒；`stash`（无 -u）只收 tracked → 放行
   assert.equal(typeof projectOnly(shellExec('bash', dir, 'git stash -u')), 'string');
@@ -3961,17 +3995,28 @@ check('A89.7（REV-001）：带脚本前选项 / 前缀赋值的 --dry-run 不�
       assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', `${label}: ${command}`);
       assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', `${label}: ${command}`);
     }
-    // `--eval=1`：内联解释器分支回落既有第 4 类告警（不拿任何 allowlist reason、不写窗口 allow）
+    // v1.6.8 / REQ-092 ①：`--eval=1` 等 node 内联求值与 release 脚本同句 → 第 1 类硬拒
+    // `shell-indirect-exec`/`indirect`（不再落第 4 类 warn；不拿任何 allowlist reason、不写窗口 allow）
     for (const command of [
       'node --eval=1 scripts/release.mjs --dry-run',
       'node --eval=1 scripts/release.mjs --dry-run --bump patch',
     ]) {
-      projectOnly(shellExec('bash', cwd, command));
+      const message = projectOnly(shellExec('bash', cwd, command));
+      assert.equal(typeof message, 'string', `${label}: ${command} 应硬拒`);
+      assert.ok(message.length > 0, `${label}: ${command}`);
       const row = readAudit(cwd).at(-1);
-      assert.notEqual(row.event, 'guard_allow', `${label}: ${command}`);
+      assert.equal(row.event, 'guard_deny', `${label}: ${command}`);
+      assert.equal(row.decision, 'deny', `${label}: ${command}`);
+      assert.equal(row.reason, 'shell-indirect-exec', `${label}: ${command}`);
+      assert.equal(row.kind, 'indirect', `${label}: ${command}`);
+      assert.notEqual(row.event, 'guard_shell_unresolved', `${label}: ${command}`);
+      assert.notEqual(row.decision, 'warn', `${label}: ${command}`);
       assert.notEqual(row.reason, 'shell-release-bump-window', `${label}: ${command}`);
       assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', `${label}: ${command}`);
       assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', `${label}: ${command}`);
+      const state = readGuardState(cwd).lastDecision;
+      assert.equal(state.decision, 'deny', `${label}: ${command}`);
+      assert.equal(state.reason, 'shell-indirect-exec', `${label}: ${command}`);
     }
     // 正例回归：干净 dry-run（含段首纯重定向与只读管道尾）仍走既有白名单
     assert.equal(projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --dry-run')), undefined);
@@ -4284,20 +4329,287 @@ for (const [suffix, command] of [
   });
 }
 
-check('A81.7：同句含 `node <脚本>` 时非命令位 `node -e` 不再零审计放行（落 1 行 warn）', () => {
+check('A81.7：与 release 脚本同句的内联 `node -e` 硬拒 `shell-indirect-exec`（REQ-092 ① 起不再 class4 warn）；单独只读内联仍零审计', () => {
   const cwd = releaseFixture('a81-noncommand-inline');
   const command = 'node scripts/release.mjs --dry-run 2>&1 | node -e "1" --publish';
-  assert.equal(projectOnly(shellExec('bash', cwd, command)), undefined);
+  const message = projectOnly(shellExec('bash', cwd, command));
+  assert.equal(typeof message, 'string');
+  assert.match(String(message), /嵌套解释器|shell-indirect-exec/);
   const rows = readAudit(cwd);
   assert.equal(rows.length, 1, '必须落 1 行审计（不得零审计放行）');
   const row = rows.at(-1);
-  assert.equal(row.event, 'guard_shell_unresolved');
-  assert.equal(row.decision, 'warn');
-  assert.equal(row.kind, 'undecidable');
-  assert.equal(row.reason, 'shell-undecidable');
+  assert.equal(row.event, 'guard_deny');
+  assert.equal(row.decision, 'deny');
+  assert.equal(row.kind, 'indirect');
+  assert.equal(row.reason, 'shell-indirect-exec');
+  assert.notEqual(row.reason, 'shell-undecidable');
+  assert.equal(rows.some((entry) => entry.event === 'guard_shell_unresolved'), false);
+  const state = readGuardState(cwd).lastDecision;
+  assert.equal(state.decision, 'deny');
+  assert.equal(state.reason, 'shell-indirect-exec');
   // 反向：单独一条只读内联仍是 readonly-interpreter（不误伤日常诊断、不新增审计）
   assert.equal(projectOnly(shellExec('bash', cwd, 'node -e "console.log(1)"')), undefined);
   assert.equal(readAudit(cwd).length, rows.length, '只读内联仍零审计');
+});
+
+// ── v1.6.8 / REQ-092：guard 误判与口径收口（四项）─────────────────────────────
+
+check('A92.1（REQ-092 ①）：node 内联/前置求值与 release 脚本同句的 dry-run 形态 → 硬拒 shell-indirect-exec/indirect（不再 class4 warn）；正例/真实 bump/非 release 不误伤', () => {
+  const commands = [
+    'node --eval=1 scripts/release.mjs --dry-run',
+    'node --eval=1 scripts/release.mjs --dry-run --bump patch',
+    'node --eval=1 scripts/release.mjs --bump patch --dry-run',
+    'node --eval 1 scripts/release.mjs --dry-run',
+    'node --print=1 scripts/release.mjs --dry-run',
+    'node -p "1" scripts/release.mjs --dry-run',
+    'node -e "1" scripts/release.mjs --dry-run',
+    'node -e"1" scripts/release.mjs --dry-run --bump patch',
+  ];
+  for (const phases of [['exec_running'], ['plan_pending']]) {
+    const label = phases[0];
+    const cwd = releaseWindowFixture(`a92-inline-eval-${label}`, { phases });
+    for (const command of commands) {
+      const message = projectOnly(shellExec('bash', cwd, command));
+      assert.equal(typeof message, 'string', `${label}: ${command} 应硬拒`);
+      assert.ok(message.length > 0, `${label}: ${command}`);
+      const row = readAudit(cwd).at(-1);
+      assert.equal(row.event, 'guard_deny', `${label}: ${command}`);
+      assert.equal(row.decision, 'deny', `${label}: ${command}`);
+      assert.equal(row.reason, 'shell-indirect-exec', `${label}: ${command}`);
+      assert.equal(row.kind, 'indirect', `${label}: ${command}`);
+      assert.notEqual(row.reason, 'shell-undecidable', `${label}: ${command}`);
+      assert.notEqual(row.reason, 'shell-release-bump-window', `${label}: ${command}`);
+      assert.notEqual(row.event, 'guard_shell_unresolved', `${label}: ${command}`);
+      assert.notEqual(row.detail?.reason, 'release-dry-run-allowlisted', `${label}: ${command}`);
+      assert.notEqual(row.detail?.reason, 'release-bump-allowlisted', `${label}: ${command}`);
+      const state = readGuardState(cwd).lastDecision;
+      assert.equal(state.decision, 'deny', `${label}: ${command}`);
+      assert.equal(state.reason, 'shell-indirect-exec', `${label}: ${command}`);
+    }
+    // 正例回归：干净 dry-run（含只读管道尾）仍走既有白名单
+    assert.equal(projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --dry-run')), undefined, label);
+    assert.equal(readAudit(cwd).at(-1).detail?.reason, 'release-dry-run-allowlisted', label);
+    assert.equal(projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --dry-run --bump patch')), undefined, label);
+    assert.equal(readAudit(cwd).at(-1).detail?.reason, 'release-bump-allowlisted', label);
+    assert.equal(projectOnly(shellExec('bash', cwd, 'node scripts/release.mjs --bump patch --dry-run 2>&1 | Select-Object -First 2')), undefined, label);
+    assert.equal(readAudit(cwd).at(-1).detail?.reason, 'release-bump-allowlisted', label);
+    // 真实 bump 仍先走 release-bump（不变成 shell-indirect-exec）
+    const bumpMessage = projectOnly(shellExec('bash', cwd, 'node --eval=1 scripts/release.mjs --bump patch --confirm'));
+    assert.equal(typeof bumpMessage, 'string', label);
+    const bumpRow = readAudit(cwd).at(-1);
+    assert.equal(bumpRow.kind, 'release-bump', label);
+    assert.equal(bumpRow.reason, 'shell-release-bump', label);
+    // 非 release 脚本的「内联 + 脚本同句」仍按既有 F1 第 4 类，不误扩面
+    assert.equal(projectOnly(shellExec('bash', cwd, 'node -e "console.log(1)" scripts/other.mjs')), undefined, label);
+    const otherRow = readAudit(cwd).at(-1);
+    assert.equal(otherRow.event, 'guard_shell_unresolved', label);
+    assert.equal(otherRow.decision, 'warn', label);
+    assert.equal(otherRow.kind, 'undecidable', label);
+    assert.equal(otherRow.reason, 'shell-undecidable', label);
+    // 单独只读内联仍零审计
+    const rowsBefore = readAudit(cwd).length;
+    assert.equal(projectOnly(shellExec('bash', cwd, 'node -e "console.log(1)"')), undefined, label);
+    assert.equal(readAudit(cwd).length, rowsBefore, label);
+  }
+});
+
+check('A92.2（REQ-092 ②）：hasWriteHint 解释器写特征只认命令位；第 4 类审计仍无条件落盘（hasWriteHint=false 不静默）', () => {
+  const falseCommands = [
+    'grep node README.md',
+    'Get-Content node',
+    'Select-String -Pattern node file',
+    'Get-Content a | Select-String node',
+    'echo node',
+    'ls node',
+    "Select-String -Pattern 'node' a.txt",
+    'node --check dsh/lib/guard.js',
+    'node bin/openfeel.js flow status',
+    'npx openfeel',
+  ];
+  for (const command of falseCommands) assert.equal(hasWriteHint(command), false, command);
+  const trueCommands = [
+    'node scripts/x.js',
+    'node -e "console.log(1)"',
+    'node --eval=1 x',
+    'python s.py',
+    'sudo node scripts/x.js',
+    'FOO=1 node x.js',
+    'Get-Content a | node scripts/x.js',
+  ];
+  for (const command of trueCommands) assert.equal(hasWriteHint(command), true, command);
+  // 第 4 类审计无条件：`grep node README.md` 分类为 undecidable（同句 node 被当包装器载体），
+  // 但 hasWriteHint=false（参数位裸词不算解释器执行）——仍必须落审计，只降 stderr。
+  const cwd = project('a92-write-hint-command-position', execFlow);
+  assert.equal(hasWriteHint('grep node README.md'), false);
+  assert.equal(projectOnly(shellExec('bash', cwd, 'grep node README.md')), undefined);
+  const row = readAudit(cwd).at(-1);
+  assert.equal(row.event, 'guard_shell_unresolved');
+  assert.equal(row.decision, 'warn');
+  assert.equal(row.reason, 'shell-undecidable');
+  assert.equal(row.kind, 'undecidable');
+});
+
+check('A92.3（REQ-092 ③）：Out-File 空设备目标不算写特征/不落 targets；真实目标仍写（exec_running 允许、plan_pending 拒绝相位）', () => {
+  const falseHints = [
+    'Get-Content a | Out-File NUL',
+    'Out-File -FilePath NUL',
+    'Out-File $null',
+    'Out-File -FilePath $null',
+    'Out-File -Append NUL',
+    'Out-File -FilePath:NUL',
+    'Get-Content a > NUL',
+  ];
+  for (const command of falseHints) assert.equal(hasWriteHint(command), false, command);
+  const trueHints = [
+    'Out-File out.txt',
+    'Get-Content a | Out-File out.txt',
+    'Out-File -FilePath out.txt',
+    'Out-File NUL out.txt',
+    'Out-File',
+    'Set-Content a.txt x',
+    'Tee-Object out.txt',
+    'Out-File NUL > out.txt',
+    'Get-Content a | Out-File NUL out.txt',
+  ];
+  for (const command of trueHints) assert.equal(hasWriteHint(command), true, command);
+  for (const phases of [['exec_running'], ['plan_pending']]) {
+    const label = phases[0];
+    const cwd = releaseWindowFixture(`a92-outfile-null-${label}`, { phases });
+    for (const command of [
+      'Get-Content a | Out-File NUL',
+      'Out-File NUL',
+      'Out-File -FilePath NUL',
+      'Out-File $null',
+      'Out-File -FilePath $null',
+      'Out-File -Append NUL',
+      'Out-File -FilePath:NUL',
+    ]) {
+      assert.equal(projectOnly(shellExec('pwsh', cwd, command)), undefined, `${label}: ${command}`);
+      const row = readAudit(cwd).at(-1);
+      assert.equal(row.event, 'guard_allow', `${label}: ${command}`);
+      assert.equal(row.decision, 'allow', `${label}: ${command}`);
+      assert.equal(row.reason, 'shell-no-write', `${label}: ${command}`);
+      assert.equal(row.kind, 'none', `${label}: ${command}`);
+    }
+    // 真实目标仍有 targets（不被空设备放行吞掉）：放源码目录里的真实目标，按相位判定
+    const realMessage = projectOnly(shellExec('pwsh', cwd, 'Get-Content a | Out-File src/out.txt'));
+    const realRow = readAudit(cwd).at(-1);
+    assert.notEqual(realRow.reason, 'shell-no-write', `${label}: real target`);
+    assert.notEqual(realRow.kind, 'none', `${label}: real target`);
+    assert.equal(realRow.kind, 'targets', `${label}: real target`);
+    if (label === 'exec_running') {
+      assert.equal(realMessage, undefined, 'exec_running: src/out.txt 允许写');
+      assert.equal(realRow.event, 'guard_allow');
+      assert.equal(realRow.reason, 'exec-running');
+    } else {
+      assert.equal(typeof realMessage, 'string', 'plan_pending: src/out.txt 按相位拒绝');
+      assert.equal(realRow.event, 'guard_deny');
+      assert.equal(realRow.reason, 'phase');
+    }
+    // 纯文档目标 `out.txt`：仍按既有 doc-asset 判定（不是 shell-no-write，也不被吞成 NUL）
+    assert.equal(projectOnly(shellExec('pwsh', cwd, 'Out-File out.txt')), undefined, `${label}: Out-File out.txt`);
+    const docRow = readAudit(cwd).at(-1);
+    assert.notEqual(docRow.reason, 'shell-no-write', `${label}: Out-File out.txt`);
+    assert.equal(docRow.kind, 'targets', `${label}: Out-File out.txt`);
+    // `Out-File NUL src/out.txt`：NUL 被过滤，但真实目标 src/out.txt 仍按相位判定
+    const mixedMessage = projectOnly(shellExec('pwsh', cwd, 'Out-File NUL src/out.txt'));
+    const mixedRow = readAudit(cwd).at(-1);
+    assert.notEqual(mixedRow.reason, 'shell-no-write', `${label}: mixed target`);
+    assert.equal(mixedRow.kind, 'targets', `${label}: mixed target`);
+    if (label === 'exec_running') {
+      assert.equal(mixedMessage, undefined);
+      assert.equal(mixedRow.reason, 'exec-running');
+    } else {
+      assert.equal(typeof mixedMessage, 'string');
+      assert.equal(mixedRow.reason, 'phase');
+    }
+  }
+});
+
+check('A92.4（REQ-092 ④）：整树 git checkout/restore 任何相位 deny shell-git-restore-whole-tree/git-restore-whole-tree；分支切换/单文件/既有整树写保持', () => {
+  const repo = gitProject('a92-git-restore-whole-tree', execFlow);
+  const dir = repo !== null ? repo.dir : project('a92-git-restore-whole-tree-nogit', execFlow);
+  const deniedCommands = [
+    'git checkout -- .',
+    'git checkout .',
+    'git checkout --',
+    'git checkout -- :/',
+    'git checkout -- *',
+    'git checkout -- ./*',
+    'git restore .',
+    'git restore',
+    'git restore -- .',
+    'git restore :/',
+    'git checkout HEAD -- .',
+  ];
+  for (const tool of ['bash', 'pwsh']) {
+    for (const command of deniedCommands) {
+      const message = projectOnly(shellExec(tool, dir, command));
+      assert.equal(typeof message, 'string', `${tool}: ${command} 应拒绝`);
+      assert.ok(message.length > 0, `${tool}: ${command}`);
+      const row = readAudit(dir).at(-1);
+      assert.equal(row.event, 'guard_deny', `${tool}: ${command}`);
+      assert.equal(row.decision, 'deny', `${tool}: ${command}`);
+      assert.equal(row.reason, 'shell-git-restore-whole-tree', `${tool}: ${command}`);
+      assert.equal(row.kind, 'git-restore-whole-tree', `${tool}: ${command}`);
+      assert.deepEqual(row.paths, [], `${tool}: ${command}`);
+      assert.notEqual(row.reason, 'git-worktree-write', `${tool}: ${command}`);
+      assert.notEqual(row.reason, 'shell-git-whole-tree', `${tool}: ${command}`);
+      const state = readGuardState(dir).lastDecision;
+      assert.equal(state.decision, 'deny', `${tool}: ${command}`);
+      assert.equal(state.reason, 'shell-git-restore-whole-tree', `${tool}: ${command}`);
+    }
+  }
+  // archiving 相位同样 deny（任何可写相位都不放行）
+  const archiving = project('a92-git-restore-archiving', { stages: { 'v1-stage-1': { phase: 'archiving' } }, requirements: [] });
+  for (const command of ['git checkout -- .', 'git checkout .', 'git restore .']) {
+    assert.equal(typeof projectOnly(shellExec('bash', archiving, command)), 'string', command);
+    const row = readAudit(archiving).at(-1);
+    assert.equal(row.reason, 'shell-git-restore-whole-tree', command);
+    assert.equal(row.kind, 'git-restore-whole-tree', command);
+  }
+  // 正例：只读 / 分支切换 / 单文件单目录保持既有语义
+  assert.equal(projectOnly(shellExec('bash', dir, 'git status')), undefined);
+  assert.equal(readAudit(dir).at(-1).reason, 'shell-no-write');
+  assert.equal(projectOnly(shellExec('bash', dir, 'git checkout main')), undefined);
+  assert.equal(readAudit(dir).at(-1).reason, 'git-worktree-write');
+  assert.equal(projectOnly(shellExec('bash', dir, 'git checkout -b feature-x')), undefined);
+  assert.equal(readAudit(dir).at(-1).reason, 'shell-no-write');
+  for (const command of ['git checkout -- src/a.ts', 'git checkout -- src/', 'git restore src/a.ts']) {
+    assert.equal(projectOnly(shellExec('bash', dir, command)), undefined, command);
+    const row = readAudit(dir).at(-1);
+    assert.notEqual(row.reason, 'shell-git-restore-whole-tree', command);
+    assert.notEqual(row.reason, 'shell-git-whole-tree', command);
+  }
+  // 非窗口：整树还原仍新 reason；单文件走既有 phase；既有整树写走既有 shell-git-whole-tree
+  const planCwd = project('a92-git-restore-plan', planFlow);
+  for (const command of ['git checkout -- .', 'git checkout .', 'git restore .', 'git restore -- .', 'git checkout -- :/']) {
+    assert.equal(typeof projectOnly(shellExec('bash', planCwd, command)), 'string', command);
+    const row = readAudit(planCwd).at(-1);
+    assert.equal(row.reason, 'shell-git-restore-whole-tree', command);
+    assert.equal(row.kind, 'git-restore-whole-tree', command);
+  }
+  assert.equal(typeof projectOnly(shellExec('bash', planCwd, 'git checkout -- src/a.ts')), 'string');
+  assert.equal(readAudit(planCwd).at(-1).reason, 'phase');
+  for (const command of ['git reset --hard', 'git stash', 'git clean -fd']) {
+    assert.equal(typeof projectOnly(shellExec('bash', planCwd, command)), 'string', command);
+    assert.equal(readAudit(planCwd).at(-1).reason, 'shell-git-whole-tree', command);
+  }
+  // exec_running 下既有整树写（reset/stash/clean/commit）仍放行 git-worktree-write
+  const execCwd = project('a92-git-writes-exec', execFlow);
+  for (const command of ['git reset --hard', 'git stash', 'git clean -fd', 'git commit -m x']) {
+    assert.equal(projectOnly(shellExec('bash', execCwd, command)), undefined, command);
+    assert.equal(readAudit(execCwd).at(-1).reason, 'git-worktree-write', command);
+  }
+  // `.openfeel/**` dirty 时 reset --hard 仍是既有 shell-git-whole-tree-dirty
+  if (repo !== null) {
+    tamperFile(join(dir, '.openfeel', 'flow.json'), (raw) => { raw.__dirty = true; });
+    clearGuardCache();
+    assert.equal(typeof projectOnly(shellExec('bash', dir, 'git reset --hard')), 'string');
+    assert.equal(readAudit(dir).at(-1).reason, 'shell-git-whole-tree-dirty');
+    assert.equal(typeof projectOnly(shellExec('bash', dir, 'git checkout -- .')), 'string');
+    assert.equal(readAudit(dir).at(-1).reason, 'shell-git-restore-whole-tree');
+  }
 });
 
 // ── v1.6.10 / REQ-082：openfeel 只读白名单补漏（只修误判，不放宽写形态）──

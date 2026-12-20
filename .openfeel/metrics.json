@@ -2,33 +2,33 @@
   "agents": {
     "openfeel-executor": {
       "agentName": "openfeel-executor",
-      "totalRuns": 91,
-      "successfulRuns": 91,
+      "totalRuns": 92,
+      "successfulRuns": 92,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 945141225,
-      "avgDurationMs": 10386167,
-      "durationSamples": 91
+      "totalDurationMs": 946486793,
+      "avgDurationMs": 10287900,
+      "durationSamples": 92
     },
     "openfeel-reviewer": {
       "agentName": "openfeel-reviewer",
-      "totalRuns": 102,
-      "successfulRuns": 102,
+      "totalRuns": 103,
+      "successfulRuns": 103,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 17770417,
-      "avgDurationMs": 174220,
-      "durationSamples": 102
+      "totalDurationMs": 18482978,
+      "avgDurationMs": 179446,
+      "durationSamples": 103
     },
     "openfeel-feel-tester": {
       "agentName": "openfeel-feel-tester",
-      "totalRuns": 24,
-      "successfulRuns": 24,
+      "totalRuns": 25,
+      "successfulRuns": 25,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 7665564,
-      "avgDurationMs": 319399,
-      "durationSamples": 24
+      "totalDurationMs": 7670518,
+      "avgDurationMs": 306821,
+      "durationSamples": 25
     },
     "openfeel-archiver": {
       "agentName": "openfeel-archiver",
@@ -42,23 +42,23 @@
     },
     "openfeel-planner": {
       "agentName": "openfeel-planner",
-      "totalRuns": 160,
-      "successfulRuns": 160,
+      "totalRuns": 162,
+      "successfulRuns": 162,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 267345456,
-      "avgDurationMs": 1670909,
-      "durationSamples": 160
+      "totalDurationMs": 268113564,
+      "avgDurationMs": 1655022,
+      "durationSamples": 162
     },
     "openfeel-schemer": {
       "agentName": "openfeel-schemer",
-      "totalRuns": 46,
-      "successfulRuns": 46,
+      "totalRuns": 48,
+      "successfulRuns": 48,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 15297794,
-      "avgDurationMs": 332561,
-      "durationSamples": 46
+      "totalDurationMs": 15308601,
+      "avgDurationMs": 318929,
+      "durationSamples": 48
     }
   }
 }

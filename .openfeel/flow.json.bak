@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-20T14:50:23.683Z",
-    "revision": 2979,
+    "updated": "2026-12-20T14:50:34.854Z",
+    "revision": 2980,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -64,7 +64,7 @@
     "last_req_seq": 93
   },
   "pipeline": {
-    "phase": "active",
+    "phase": "done",
     "current": {
       "stage": "v1.6.8-stage-146",
       "op": ""
@@ -124,8 +124,8 @@
     },
     "v1.6.8-stage-146": {
       "name": "v1.6.8-stage-146",
-      "phase": "archiving",
-      "status": "archiving",
+      "phase": "done",
+      "status": "done",
       "deps": [],
       "ops": {},
       "workflow_mode": "full",
@@ -149,8 +149,8 @@
       ],
       "stats": {
         "start_time": "2026-12-20T14:04:51.667Z",
-        "end_time": "",
-        "duration_ms": 0
+        "end_time": "2026-12-20T14:50:34.829Z",
+        "duration_ms": 2743162
       },
       "verification": {
         "result": "pass",
@@ -178,17 +178,6 @@
     }
   ],
   "log": [
-    {
-      "time": "2026-12-12T10:30:25.913Z",
-      "agent": "cli",
-      "action": "requirement_verification",
-      "detail": {
-        "id": "REQ-079",
-        "result": "pass",
-        "kind": "test",
-        "by": "reviewer-guard-paths"
-      }
-    },
     {
       "time": "2026-12-12T10:30:29.044Z",
       "agent": "cli",
@@ -2282,6 +2271,18 @@
         "result": "pass",
         "kind": "test",
         "by": "tester-release-gate"
+      }
+    },
+    {
+      "time": "2026-12-20T14:50:34.824Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.8-stage-146",
+        "from": "archiving",
+        "to": "done",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
       }
     }
   ],

@@ -32,13 +32,13 @@
     },
     "openfeel-archiver": {
       "agentName": "openfeel-archiver",
-      "totalRuns": 72,
-      "successfulRuns": 72,
+      "totalRuns": 73,
+      "successfulRuns": 73,
       "failedRuns": 0,
       "totalRetries": 0,
-      "totalDurationMs": 8217181,
-      "avgDurationMs": 114128,
-      "durationSamples": 72
+      "totalDurationMs": 8236689,
+      "avgDurationMs": 112831,
+      "durationSamples": 73
     },
     "openfeel-planner": {
       "agentName": "openfeel-planner",

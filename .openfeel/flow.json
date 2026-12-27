@@ -2,8 +2,8 @@
   "meta": {
     "version": "1.0",
     "project": "OpenFeel",
-    "updated": "2026-12-20T14:50:44.663Z",
-    "revision": 2981,
+    "updated": "2026-12-27T08:23:05.154Z",
+    "revision": 3021,
     "archived_versions": [
       "v1.0.0",
       "v1.1.0",
@@ -62,12 +62,12 @@
       "v1.6.7",
       "v1.6.8"
     ],
-    "last_req_seq": 93
+    "last_req_seq": 96
   },
   "pipeline": {
     "phase": "done",
     "current": {
-      "stage": "",
+      "stage": "v1.6.9-stage-147",
       "op": ""
     },
     "retry": 0
@@ -94,153 +94,46 @@
         "evidence": "npx vitest run --maxWorkers=4 (115 files/2907 passed, exit 0); node dsh/test/guard.js (220/220, exit 0); node bin/openfeel.js lint i18n (1399 keys, exit 0); node bin/openfeel.js flow health --json (ok:true, 9/9 pass, exit 0); stage summary .openfeel/log/archive-v1.6.10-stage-143.md",
         "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
       }
+    },
+    "v1.6.9-stage-147": {
+      "name": "v1.6.9-stage-147",
+      "phase": "done",
+      "status": "done",
+      "deps": [],
+      "ops": {},
+      "workflow_mode": "full",
+      "requirements": [
+        {
+          "id": "REQ-094",
+          "order": 0
+        },
+        {
+          "id": "REQ-095",
+          "order": 1
+        },
+        {
+          "id": "REQ-096",
+          "order": 2
+        }
+      ],
+      "stats": {
+        "start_time": "2026-12-26T11:26:53.889Z",
+        "end_time": "2026-12-27T08:23:05.128Z",
+        "duration_ms": 75371239
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "test",
+        "by": "tester-release-169",
+        "at": "2026-12-27T08:23:02.632Z",
+        "note": "v1.6.9 发布阶段验证通过：REQ-094（awesome-dsh-plugin PR #26838 已合并/MERGED，2026-12-26）、REQ-095（未初始化工作区 openfeel init bootstrap 窄通道，guard 245/245、contract 58/58、e2e 通过、独立复核 PASS）、REQ-096（发布 v1.6.9：真实 bump 1.6.8→1.6.9、全门禁 vitest 115 files/2919 tests、tsc/i18n 1399/health 10/10/build/release dry-run 全绿、独立 review+T5 复跑 PASS、CI run 52079585629 全 success、npm 两包 1.6.9 已发布、gitHead=fa66de1a、requiresCli>=1.6.9）均完成。",
+        "evidence": "guard 245/245；contract 58/58；vitest 115 files/2919 tests；tsc exit 0；lint i18n 1399 键；flow health ok 10/10；npm run build exit 0；bump dry-run no-op already 1.6.9；release --dry-run 六步 ok/planned；CI https://github.com/Liuary/OpenFeel/actions/runs/52079585629 success（build-and-test 20.x/22.x、publish 全 success）；npm openfeel@1.6.9 / openfeel-dsh@1.6.9 latest、gitHead=fa66de1aff3b5eb59c1e607836c9ca3f4c8118ec、requiresCli>=1.6.9；提交 2a04be9d、6078e5f2、fa66de1a 均已推送 origin/master。独立 review：reviewer-release-169（T4 R1–R5 PASS）与 reviewer-release-final（发布后 R1–R6 PASS）；T5 tester-release-169 独立复跑 PASS。",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
     }
   },
   "reviews": [],
   "log": [
-    {
-      "time": "2026-12-12T10:30:29.044Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-079",
-        "from": "draft",
-        "to": "scheduled"
-      }
-    },
-    {
-      "time": "2026-12-12T10:30:29.045Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-079",
-        "from": "scheduled",
-        "to": "in_progress"
-      }
-    },
-    {
-      "time": "2026-12-12T10:30:29.045Z",
-      "agent": "cli",
-      "action": "requirement_review",
-      "detail": {
-        "id": "REQ-079",
-        "result": "pass",
-        "by": "Liuary",
-        "independent": false
-      }
-    },
-    {
-      "time": "2026-12-12T10:30:29.045Z",
-      "agent": "cli",
-      "action": "requirement_verification",
-      "detail": {
-        "id": "REQ-079",
-        "result": "pass",
-        "kind": "manual",
-        "by": "Liuary"
-      }
-    },
-    {
-      "time": "2026-12-12T10:30:29.045Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-079",
-        "from": "in_progress",
-        "to": "review_pending"
-      }
-    },
-    {
-      "time": "2026-12-12T10:30:29.046Z",
-      "agent": "cli",
-      "action": "requirement_plan_unstamped",
-      "detail": {
-        "id": "REQ-079",
-        "from": "review_pending",
-        "to": "done",
-        "plan_unstamped": true
-      }
-    },
-    {
-      "time": "2026-12-12T10:30:29.046Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-079",
-        "from": "review_pending",
-        "to": "done"
-      }
-    },
-    {
-      "time": "2026-12-12T15:26:13.336Z",
-      "agent": "cli",
-      "action": "requirement_add",
-      "detail": {
-        "id": "REQ-080",
-        "title": "修 B3 回归：guard 第 4 类 5 条断言失败（降噪不得改判 allow）+ dsh guard 套件纳入守护"
-      }
-    },
-    {
-      "time": "2026-12-12T15:26:13.336Z",
-      "agent": "cli",
-      "action": "requirement_link",
-      "detail": {
-        "stage": "v1.6.8-stage-141",
-        "requirementId": "REQ-080",
-        "action": "link"
-      }
-    },
-    {
-      "time": "2026-12-12T15:26:22.469Z",
-      "agent": "cli",
-      "action": "requirement_claim",
-      "detail": {
-        "id": "REQ-080",
-        "owner": "Liuary"
-      }
-    },
-    {
-      "time": "2026-12-12T16:14:29.930Z",
-      "agent": "cli",
-      "action": "requirement_review",
-      "detail": {
-        "id": "REQ-080",
-        "result": "pass",
-        "by": "reviewer-guard-fix",
-        "independent": true
-      }
-    },
-    {
-      "time": "2026-12-12T16:14:32.257Z",
-      "agent": "cli",
-      "action": "requirement_verification",
-      "detail": {
-        "id": "REQ-080",
-        "result": "pass",
-        "kind": "test",
-        "by": "reviewer-guard-fix"
-      }
-    },
-    {
-      "time": "2026-12-12T16:14:36.126Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-080",
-        "from": "draft",
-        "to": "scheduled"
-      }
-    },
-    {
-      "time": "2026-12-12T16:14:36.127Z",
-      "agent": "cli",
-      "action": "requirement_status",
-      "detail": {
-        "id": "REQ-080",
-        "from": "scheduled",
-        "to": "in_progress"
-      }
-    },
     {
       "time": "2026-12-12T16:14:36.127Z",
       "agent": "cli",
@@ -1876,6 +1769,455 @@
         "log": 29,
         "requirements": 5
       }
+    },
+    {
+      "time": "2026-12-26T11:25:59.800Z",
+      "agent": "cli",
+      "action": "register_stage",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "deps": []
+      }
+    },
+    {
+      "time": "2026-12-26T11:26:04.628Z",
+      "agent": "cli",
+      "action": "requirement_add",
+      "detail": {
+        "id": "REQ-094",
+        "title": "向 awesome-dsh-plugin 提交 openfeel-dsh 收录 PR"
+      }
+    },
+    {
+      "time": "2026-12-26T11:26:29.152Z",
+      "agent": "cli",
+      "action": "requirement_claim",
+      "detail": {
+        "id": "REQ-094",
+        "owner": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-26T11:26:30.779Z",
+      "agent": "cli",
+      "action": "requirement_link",
+      "detail": {
+        "stage": "v1.6.9-stage-147",
+        "requirementId": "REQ-094",
+        "action": "link"
+      }
+    },
+    {
+      "time": "2026-12-26T11:26:35.747Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-094",
+        "from": "draft",
+        "to": "scheduled"
+      }
+    },
+    {
+      "time": "2026-12-26T11:26:38.289Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-094",
+        "from": "scheduled",
+        "to": "in_progress"
+      }
+    },
+    {
+      "time": "2026-12-26T11:26:53.885Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "plan_pending",
+        "to": "plan_review",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "time": "2026-12-26T11:26:56.281Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "plan_review",
+        "to": "plan_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-26T11:26:59.893Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "plan_passed",
+        "to": "scheme_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-26T11:27:02.869Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "scheme_pending",
+        "to": "scheme_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-26T11:27:35.436Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "scheme_passed",
+        "to": "exec_running",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-26T11:34:45.838Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-094",
+        "result": "pass",
+        "by": "reviewer-github-pr",
+        "independent": true
+      }
+    },
+    {
+      "time": "2026-12-26T11:34:49.258Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-094",
+        "result": "pass",
+        "kind": "test",
+        "by": "reviewer-github-pr"
+      }
+    },
+    {
+      "time": "2026-12-26T11:34:54.395Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-094",
+        "from": "in_progress",
+        "to": "review_pending"
+      }
+    },
+    {
+      "time": "2026-12-26T11:34:56.306Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-094",
+        "from": "review_pending",
+        "to": "done"
+      }
+    },
+    {
+      "time": "2026-12-27T02:16:15.422Z",
+      "agent": "cli",
+      "action": "requirement_add",
+      "detail": {
+        "id": "REQ-095",
+        "title": "空项目 DSH 会话无法 bootstrap：未初始化时 openfeel init 被写入门禁自锁"
+      }
+    },
+    {
+      "time": "2026-12-27T02:16:18.152Z",
+      "agent": "cli",
+      "action": "requirement_claim",
+      "detail": {
+        "id": "REQ-095",
+        "owner": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-27T02:16:22.138Z",
+      "agent": "cli",
+      "action": "requirement_link",
+      "detail": {
+        "stage": "v1.6.9-stage-147",
+        "requirementId": "REQ-095",
+        "action": "link"
+      }
+    },
+    {
+      "time": "2026-12-27T02:16:30.272Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-095",
+        "from": "draft",
+        "to": "scheduled"
+      }
+    },
+    {
+      "time": "2026-12-27T02:21:03.567Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-095",
+        "from": "scheduled",
+        "to": "in_progress"
+      }
+    },
+    {
+      "time": "2026-12-27T02:36:32.184Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-095",
+        "result": "pass",
+        "by": "reviewer-req095",
+        "independent": true
+      }
+    },
+    {
+      "time": "2026-12-27T02:37:10.774Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-095",
+        "result": "pass",
+        "kind": "test",
+        "by": "reviewer-req095",
+        "command": "node dsh/test/guard.js",
+        "exitCode": 0,
+        "digest": "sha256:05c3735da790c2cb8970de4e64a8bb05f5a3ca2118cf21378730468c8652d707"
+      }
+    },
+    {
+      "time": "2026-12-27T02:37:17.693Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-095",
+        "from": "in_progress",
+        "to": "review_pending"
+      }
+    },
+    {
+      "time": "2026-12-27T02:37:24.848Z",
+      "agent": "cli",
+      "action": "requirement_plan_unstamped",
+      "detail": {
+        "id": "REQ-095",
+        "from": "review_pending",
+        "to": "done",
+        "plan_unstamped": true
+      }
+    },
+    {
+      "time": "2026-12-27T02:37:24.848Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-095",
+        "from": "review_pending",
+        "to": "done"
+      }
+    },
+    {
+      "time": "2026-12-27T07:31:49.352Z",
+      "agent": "cli",
+      "action": "requirement_add",
+      "detail": {
+        "id": "REQ-096",
+        "title": "发布 v1.6.9：空项目 init bootstrap 修复随版发布（发布材料 + 门禁 + CI/npm 核验 + 归档）"
+      }
+    },
+    {
+      "time": "2026-12-27T07:31:51.844Z",
+      "agent": "cli",
+      "action": "requirement_claim",
+      "detail": {
+        "id": "REQ-096",
+        "owner": "Liuary"
+      }
+    },
+    {
+      "time": "2026-12-27T07:31:53.329Z",
+      "agent": "cli",
+      "action": "requirement_link",
+      "detail": {
+        "stage": "v1.6.9-stage-147",
+        "requirementId": "REQ-096",
+        "action": "link"
+      }
+    },
+    {
+      "time": "2026-12-27T07:32:01.408Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-096",
+        "from": "draft",
+        "to": "scheduled"
+      }
+    },
+    {
+      "time": "2026-12-27T07:35:05.375Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-096",
+        "from": "scheduled",
+        "to": "in_progress"
+      }
+    },
+    {
+      "time": "2026-12-27T08:21:42.619Z",
+      "agent": "cli",
+      "action": "requirement_review",
+      "detail": {
+        "id": "REQ-096",
+        "result": "pass",
+        "by": "reviewer-release-final",
+        "independent": true
+      }
+    },
+    {
+      "time": "2026-12-27T08:22:33.649Z",
+      "agent": "cli",
+      "action": "requirement_verification",
+      "detail": {
+        "id": "REQ-096",
+        "result": "pass",
+        "kind": "test",
+        "by": "tester-release-169",
+        "command": "node dsh/test/guard.js",
+        "exitCode": 0,
+        "digest": "sha256:20568f78f10170e364f3647b5734e47303ed995b68f91d4bcd2dd7fe0287f6a2"
+      }
+    },
+    {
+      "time": "2026-12-27T08:22:36.638Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-096",
+        "from": "in_progress",
+        "to": "review_pending"
+      }
+    },
+    {
+      "time": "2026-12-27T08:22:39.064Z",
+      "agent": "cli",
+      "action": "requirement_plan_unstamped",
+      "detail": {
+        "id": "REQ-096",
+        "from": "review_pending",
+        "to": "done",
+        "plan_unstamped": true
+      }
+    },
+    {
+      "time": "2026-12-27T08:22:39.064Z",
+      "agent": "cli",
+      "action": "requirement_status",
+      "detail": {
+        "id": "REQ-096",
+        "from": "review_pending",
+        "to": "done"
+      }
+    },
+    {
+      "time": "2026-12-27T08:22:42.027Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "exec_running",
+        "to": "review_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-27T08:22:46.182Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "review_pending",
+        "to": "review_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-27T08:22:49.732Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "review_passed",
+        "to": "test_pending",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-27T08:22:53.239Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "test_pending",
+        "to": "test_passed",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-27T08:22:57.323Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "test_passed",
+        "to": "archiving",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
+    },
+    {
+      "time": "2026-12-27T08:23:02.632Z",
+      "agent": "cli",
+      "action": "stage_verification",
+      "detail": {
+        "stage": "v1.6.9-stage-147",
+        "result": "pass",
+        "kind": "test",
+        "by": "tester-release-169"
+      }
+    },
+    {
+      "time": "2026-12-27T08:23:05.123Z",
+      "agent": "cli",
+      "action": "advance_stage_phase",
+      "detail": {
+        "stageName": "v1.6.9-stage-147",
+        "from": "archiving",
+        "to": "done",
+        "session_id": "project:408e3133-7190-431c-8404-cd1e838387dc",
+        "resumed": false
+      }
     }
   ],
   "requirements": [
@@ -2245,6 +2587,107 @@
         "at": "2026-12-15T16:35:24.360Z",
         "note": "REQ-086 交付：修 CI（Linux/Node 20/22）3 个失败点 —— pwsh POSIX 位置参数识别、A67.6 跨平台 basename 断言、干净环境 guard identity 登记；本地 220/220 + 37/37 绿。提交 ab20eb1c。",
         "evidence": "node dsh/test/guard.js → 0（220/220）；npx vitest run test/core/guard-shell-gate.test.ts test/core/dsh-guard-suite.test.ts → 0（37/37）；npx vitest run test/core/update.test.ts → 0（59/59，单跑）；node bin/openfeel.js lint i18n → 0（1386 键）；模拟 Linux 判定：`pwsh \"/openfeel-ci-nonexistent/write-openfeel.ps1\"` → undecidable/warn + wrapper.scriptPath；`pwsh /ExecutionPolicy Bypass <fixture>` → class1 wrapper-write + scriptPath；反向：旧判定 → 219/220 红；去 identity → stderr 用例 1 failed",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "id": "REQ-094",
+      "title": "向 awesome-dsh-plugin 提交 openfeel-dsh 收录 PR",
+      "status": "done",
+      "created_at": "2026-12-26T11:26:04.627Z",
+      "updated_at": "2026-12-26T11:34:56.306Z",
+      "target_version": "v1.6.9",
+      "priority": "P1",
+      "workflow_mode": "full",
+      "body_path": ".openfeel/requirements/REQ-094.md",
+      "owner": "Liuary",
+      "claimed_at": "2026-12-26T11:26:29.152Z",
+      "plan": {
+        "path": ".openfeel/plan/reqs/REQ-094.plan.md",
+        "sha256": "f2e5d4c3c9ba",
+        "recorded_at": "2026-12-26T11:27:35.416Z"
+      },
+      "review": {
+        "result": "pass",
+        "by": "reviewer-github-pr",
+        "at": "2026-12-26T11:34:45.838Z",
+        "note": "独立复核 PASS：PR #26838 OPEN、base=main、head=Liuary:add-openfeel-dsh、files 恰 1 个新增 data/plugins/Liuary__OpenFeel--dsh.yml（+6/-0）；YAML 四字段与计划逐字一致、无注释；文件名 slug 正确、category=workflow 合法、name 与 url 仓库一致；gh pr checks exit 0 且 check=pass 对应 head 1043b89d；本仓库无 .openfeel 外改动；未触碰 README 或既有条目、未合并。",
+        "independent": true,
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "test",
+        "by": "reviewer-github-pr",
+        "at": "2026-12-26T11:34:49.258Z",
+        "note": "验证通过：PR #26838 已创建且为 OPEN，变更仅新增 1 个条目文件，YAML 与规则一致，CI 唯一 check=pass。",
+        "evidence": "独立复核命令：gh pr view 26838 --repo awesome-dsh-plugin/awesome-dsh-plugin --json url,state,baseRefName,headRefName,files,mergeable → OPEN/MERGEABLE/main/Liuary:add-openfeel-dsh，files=1（data/plugins/Liuary__OpenFeel--dsh.yml，+6/-0，ADDED）；gh pr diff 26838 → url=https://github.com/Liuary/OpenFeel/tree/master/dsh，name=Liuary/OpenFeel#dsh，category=workflow，description.en/zh 一致；gh pr checks 26838 → exit 0，唯一 check=check/pass（2m20s，run 51941429569 headSha=1043b89d7e933fba8e3dc230f54c641a39b16608 与 PR head 一致）；本仓库 git status --porcelain 仅 .openfeel 运行态改动。",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "id": "REQ-095",
+      "title": "空项目 DSH 会话无法 bootstrap：未初始化时 openfeel init 被写入门禁自锁",
+      "status": "done",
+      "created_at": "2026-12-27T02:16:15.422Z",
+      "updated_at": "2026-12-27T02:37:24.848Z",
+      "target_version": "v1.6.9",
+      "priority": "P1",
+      "workflow_mode": "full",
+      "body_path": ".openfeel/requirements/REQ-095.md",
+      "owner": "Liuary",
+      "claimed_at": "2026-12-27T02:16:18.152Z",
+      "review": {
+        "result": "pass",
+        "by": "reviewer-req095",
+        "at": "2026-12-27T02:36:32.184Z",
+        "note": "独立复核 PASS（R1–R7）：shell 分支唯一 allow 分支严格条件 eligible + 未初始化 + baseDir===会话根；helper 纯 token、不导出、未改分类器/导出面/工具数（15）/enforce 语义；白名单仅裸 openfeel(.cmd/.exe) 或 npx [-y|--yes] openfeel + init + --workspace-only/--non-interactive/--lang zh-CN|en；--demo/位置参数/未知选项/复合/管道/重定向/替换/包装器/env 前缀/node bin/越界 workdir/已初始化 init 均拒；4 个 class-4 init 形态仅未初始化窄收紧，无关 undecidable 不变；审计 allow=guard_allow/allow/kind=openfeel-write/reason=shell-openfeel-init-bootstrap/paths=[] 且 lastDecision 同步，deny=shell-openfeel-write/openfeel-write；额外 111 项边界探测符合预期（仅记录不可执行的未闭合引号误判为低危观察）；guard 245/245（A95.1–A95.11 无 skip 含真实 e2e）、contract 58/58、node --check exit 0；文档与实现一致并注明需重启宿主/另行发布。已知残留：已初始化工作区 4 个 class-4 init 形态仍告警放行（文档已标注）。建议收口。",
+        "independent": true,
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "test",
+        "by": "reviewer-req095",
+        "at": "2026-12-27T02:37:10.773Z",
+        "note": "验证通过：guard 全量 245/245（含 A95.1–A95.11，A95.10 在临时空目录真实执行 CLI init 并确认 .openfeel/flow.json 生成、随后同一目录 init 转为拒绝）；contract 58/58；node --check guard exit 0。",
+        "evidence": "node --check dsh/lib/guard.js → exit 0；node dsh/test/guard.js → exit 0，通过 245/245（A95.1–A95.11 全 ok 无 skip）；node dsh/test/contract.js → exit 0，通过 58/58（含工具数 15）；独立 reviewer 额外 111 项边界探测符合白名单预期。",
+        "command": "node dsh/test/guard.js",
+        "exitCode": 0,
+        "digest": "sha256:05c3735da790c2cb8970de4e64a8bb05f5a3ca2118cf21378730468c8652d707",
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      }
+    },
+    {
+      "id": "REQ-096",
+      "title": "发布 v1.6.9：空项目 init bootstrap 修复随版发布（发布材料 + 门禁 + CI/npm 核验 + 归档）",
+      "status": "done",
+      "created_at": "2026-12-27T07:31:49.352Z",
+      "updated_at": "2026-12-27T08:22:39.064Z",
+      "target_version": "v1.6.9",
+      "priority": "P0",
+      "workflow_mode": "full",
+      "body_path": ".openfeel/requirements/REQ-096.md",
+      "owner": "Liuary",
+      "claimed_at": "2026-12-27T07:31:51.844Z",
+      "review": {
+        "result": "pass",
+        "by": "reviewer-release-final",
+        "at": "2026-12-27T08:21:42.619Z",
+        "note": "发布后独立复核 PASS（R1–R6，无 blocking）：CI 修复提交 fa66de1a 仅 dsh/test/guard.js +6 行（A95.10 spawn CLI 传隔离 HOME/USERPROFILE/XDG_CONFIG_HOME + OPENFEEL_LOG=0，断言隔离 home 无 cli/logs，原断言保留）；提交链 2a04be9d（REQ-095 4 文件）/6078e5f2（发布 6 文件）/fa66de1a（1 文件），HEAD=origin/master=fa66de1a；CI run 52079585629 completed/success，build-and-test (20.x)、build-and-test (22.x)、publish 三 job 全 success；npm openfeel/openfeel-dsh latest=1.6.9、两包 1.6.9 gitHead=fa66de1a、requiresCli>=1.6.9、1.6.8 仍在；复跑 guard 245/245、--version=1.6.9；首轮 CI 失败（A95.10 写真实 HOME 日志触发 Env guard）已由 fa66de1a 修复并经新 CI 验证。先前 T4 reviewer-release-169 已 PASS（R1–R5）。工作区除 .openfeel 运行态外干净。",
+        "independent": true,
+        "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
+      },
+      "verification": {
+        "result": "pass",
+        "kind": "test",
+        "by": "tester-release-169",
+        "at": "2026-12-27T08:22:33.649Z",
+        "note": "v1.6.9 发布完成并实测通过：版本 5 字段=1.6.9/requiresCli>=1.6.9；真实 bump exit 0（审计 shell-release-bump-window）；T3/T5 门禁全绿（vitest 115 files/2919 tests、guard 245/245、contract 58/58、tsc 0、i18n 1399、health ok 10/10、build 0、release dry-run 六步 ok/planned）；提交链 2a04be9d(4 文件)→6078e5f2(6 文件)→fa66de1a(修正 A95.10 HOME/日志隔离 +6 行)，推送到 origin/master；CI run 52079585629 completed/success（build-and-test 20.x、22.x、publish 全 success）；npm openfeel@1.6.9 与 openfeel-dsh@1.6.9 已发布、gitHead=fa66de1a、requiresCli>=1.6.9、1.6.8 仍可查；独立 review（T4 + 发布后）均 PASS。",
+        "evidence": "T3/T5：npx vitest run --maxWorkers=4 → 115 files / 2919 tests passed；node dsh/test/guard.js → 245/245；node dsh/test/contract.js → 58/58；npx tsc --noEmit → 0；node bin/openfeel.js lint i18n → 1399 键；node bin/openfeel.js flow health --json → ok 10/10；npm run build → 0；node scripts/release.mjs --dry-run --bump patch → no-op already 1.6.9；node scripts/release.mjs --dry-run → 六步 version/build/publish ok + market/archive-commit/tag planned；node bin/openfeel.js --version → 1.6.9。CI：https://github.com/Liuary/OpenFeel/actions/runs/52079585629 success，jobs build-and-test (20.x)/(22.x)/publish 全 success（首轮 run 52078231891 因 A95.10 写真实 HOME 日志触发 Env guard 失败，由 fa66de1a 修复后重新跑绿）。npm：openfeel latest=1.6.9、openfeel-dsh latest=1.6.9、两包 @1.6.9 gitHead=fa66de1aff3b5eb59c1e607836c9ca3f4c8118ec、openfeel-dsh@1.6.9 openfeel.requiresCli=>=1.6.9、openfeel@1.6.8 与 openfeel-dsh@1.6.8 仍可查。提交：2a04be9d（REQ-095 4 文件）、6078e5f2（发布 6 文件）、fa66de1a（仅 dsh/test/guard.js +6 行修 CI 环境隔离）。",
+        "command": "node dsh/test/guard.js",
+        "exitCode": 0,
+        "digest": "sha256:20568f78f10170e364f3647b5734e47303ed995b68f91d4bcd2dd7fe0287f6a2",
         "session": "project:408e3133-7190-431c-8404-cd1e838387dc"
       }
     }

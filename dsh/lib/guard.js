@@ -3323,6 +3323,166 @@ function openFeelCarrierArgs(name, args) {
   return null;
 }
 
+/* ── v1.6.9 / REQ-095：未初始化工作区的 `openfeel init` bootstrap 通道 ─────────
+ *
+ * 只回答「这条 shell 命令是不是白名单内的单条干净 openfeel init？」。三态：
+ * - `eligible`：裸 `openfeel`（含大小写 / `.cmd` / `.exe`，不含路径）或
+ *   `npx [-y|--yes] openfeel` + `init` + 白名单参数；
+ * - `ineligible`：能识别为 openfeel init 尝试，但形态不干净或参数越界；
+ * - `not-init`：不是 init 尝试（其它写子命令 / 其它载体）。
+ * **只基于 token 判定**（不读 classification.detail、不对整串做正则）；helper 不导出，
+ * 分类器 `classifyShellCommand` 与 `isOpenFeelWriteInvocation` 不变。是否真正放行
+ * 还要由 shell 分支复核「工作区未初始化 + baseDir===会话工作区根」。
+ * ─────────────────────────────────────────────────────────────────────── */
+
+/** 裸 openfeel 程序名（仅大小写 / `.cmd` / `.exe` 变体；不含路径分隔符）。 */
+const OPENFEEL_INIT_PROGRAM_RE = /^openfeel(?:\.cmd|\.exe)?$/i;
+/** 裸 npx 程序名（同样仅裸名）。 */
+const NPX_INIT_PROGRAM_RE = /^npx(?:\.cmd|\.exe)?$/i;
+
+/**
+ * `openfeel init` 之后的参数白名单（REQ-095）：只认 token 全等，顺序不限、可重复。
+ * 允许 `--workspace-only`、`--non-interactive`、`--lang <zh-CN|en>`、`--lang=zh-CN`、
+ * `--lang=en`；位置参数 / `--demo` / 未知选项 / `--` / `flag=value` 一律拒绝。
+ *
+ * @param {string[]} args `init` 之后的 token
+ * @returns {boolean}
+ */
+function openFeelInitArgsEligible(args) {
+  for (let index = 0; index < args.length; index += 1) {
+    const token = args[index];
+    if (token === '--workspace-only' || token === '--non-interactive') continue;
+    if (token === '--lang') {
+      const value = args[index + 1];
+      if (value !== 'zh-CN' && value !== 'en') return false;
+      index += 1;
+      continue;
+    }
+    if (token === '--lang=zh-CN' || token === '--lang=en') continue;
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 去掉 token 边缘的分组/取反/语句结束符（仅用于「是不是 init 尝试」的识别，不用于放行）。
+ * @param {string} token
+ * @returns {string}
+ */
+function trimInitAttemptToken(token) {
+  return String(token ?? '').replace(/^[({!]+/, '').replace(/[)};]+$/, '');
+}
+
+/**
+ * 语句层识别「这是一次 openfeel init 尝试」（供 ineligible 归类与拒绝文案用）。
+ * 只看 token，不读 classification.detail；识别不到返回 null。
+ *
+ * @param {string[]} tokens 第一条语句的 token
+ * @returns {'openfeel' | 'npx' | null}
+ */
+function detectOpenFeelInitAttempt(tokens) {
+  let start = 0;
+  let first = trimInitAttemptToken(tokens[0]);
+  if (first === '' && tokens.length > 1) {
+    start = 1;
+    first = trimInitAttemptToken(tokens[1]);
+  }
+  if (OPENFEEL_INIT_PROGRAM_RE.test(first)) {
+    return trimInitAttemptToken(tokens[start + 1]).toLowerCase() === 'init' ? 'openfeel' : null;
+  }
+  if (!NPX_INIT_PROGRAM_RE.test(first)) return null;
+  const rest = tokens.slice(start + 1);
+  for (let index = 0; index < rest.length; index += 1) {
+    const token = rest[index];
+    // `npx -c/--call "<openfeel init …>"`：内联 payload 按 token 再看一次（仅识别尝试，
+    // 不参与 eligible 判定）。
+    if (token === '-c' || token === '--call') {
+      const payload = rest[index + 1];
+      if (typeof payload === 'string') {
+        const payloadTokens = tokenizeShell(payload);
+        if (OPENFEEL_INIT_PROGRAM_RE.test(trimInitAttemptToken(payloadTokens[0]))
+          && trimInitAttemptToken(payloadTokens[1]).toLowerCase() === 'init') return 'npx';
+      }
+      continue;
+    }
+    if (OPENFEEL_INIT_PROGRAM_RE.test(token) && trimInitAttemptToken(rest[index + 1]).toLowerCase() === 'init') return 'npx';
+    if (/^openfeel(?:\.cmd|\.exe)?@/i.test(token) && trimInitAttemptToken(rest[index + 1]).toLowerCase() === 'init') return 'npx';
+  }
+  return null;
+}
+
+/**
+ * 判定一条 shell 命令是否为 bootstrap 白名单内的 `openfeel init`（v1.6.9 / REQ-095）。
+ *
+ * 干净形态闸复用 release-bump 同一组原语（`isPlainSingleStatement` +
+ * `hasCommandSubstitution` + `hasUnquotedGrouping`）：复合语句 / 管道 / 重定向 /
+ * 命令替换 / 反引号 / 进程替换 / 分组 / 内嵌换行都判 `ineligible`（不满足白名单）。
+ *
+ * @param {string} command
+ * @returns {{ state: 'eligible' | 'ineligible' | 'not-init', carrier?: 'openfeel' | 'npx' }}
+ */
+function inspectOpenFeelInitCommand(command) {
+  if (typeof command !== 'string') return { state: 'not-init' };
+  const trimmed = command.trim();
+  if (trimmed === '') return { state: 'not-init' };
+  const firstStatement = splitShellStatements(trimmed)[0] ?? '';
+  const attemptCarrier = detectOpenFeelInitAttempt(tokenizeShell(unquoteProgramNames(firstStatement)));
+  const cleanForm = isPlainSingleStatement(trimmed)
+    && !hasCommandSubstitution(trimmed)
+    && !hasUnquotedGrouping(trimmed);
+  if (!cleanForm) {
+    return attemptCarrier === null
+      ? { state: 'not-init' }
+      : { state: 'ineligible', carrier: attemptCarrier };
+  }
+  const tokens = tokenizeShell(unquoteProgramNames(trimmed));
+  const first = tokens[0] ?? '';
+  if (OPENFEEL_INIT_PROGRAM_RE.test(first)) {
+    if ((tokens[1] ?? '').toLowerCase() !== 'init') return { state: 'not-init' };
+    return openFeelInitArgsEligible(tokens.slice(2))
+      ? { state: 'eligible', carrier: 'openfeel' }
+      : { state: 'ineligible', carrier: 'openfeel' };
+  }
+  if (NPX_INIT_PROGRAM_RE.test(first)) {
+    let index = 1;
+    while (index < tokens.length && (tokens[index] === '-y' || tokens[index] === '--yes')) index += 1;
+    if (OPENFEEL_INIT_PROGRAM_RE.test(tokens[index] ?? '')
+      && (tokens[index + 1] ?? '').toLowerCase() === 'init') {
+      return openFeelInitArgsEligible(tokens.slice(index + 2))
+        ? { state: 'eligible', carrier: 'npx' }
+        : { state: 'ineligible', carrier: 'npx' };
+    }
+    return attemptCarrier === null
+      ? { state: 'not-init' }
+      : { state: 'ineligible', carrier: attemptCarrier };
+  }
+  return attemptCarrier === null
+    ? { state: 'not-init' }
+    : { state: 'ineligible', carrier: attemptCarrier };
+}
+
+/**
+ * openfeel-write 拒绝文案的追加后缀（REQ-095）：按 helper 三态 + 工作区是否已初始化分支。
+ * `not-init` 返回空串（保持既有通用文案一字不改）。
+ *
+ * @param {{ state: string }} inspection
+ * @param {boolean} initialized
+ * @returns {{ zh: string, en: string }}
+ */
+function openFeelInitDenialSuffix(inspection, initialized) {
+  if (inspection.state !== 'eligible' && inspection.state !== 'ineligible') return { zh: '', en: '' };
+  if (initialized) {
+    return {
+      zh: '当前工作区已初始化，无需再次运行 `openfeel init`；请继续使用 feel_* 工具推进（已初始化工作区里的 `openfeel init` 仍按写命令拒绝）。',
+      en: ' This workspace is already initialized, so there is no need to run `openfeel init` again; continue with the feel_* tools (`openfeel init` in an initialized workspace is still refused as a write command).',
+    };
+  }
+  return {
+    zh: '工作区未初始化时，仅放行单条、直接、干净的 `openfeel init`（仅可带 `--workspace-only` / `--non-interactive` / `--lang zh-CN|en`；推荐 `openfeel init --workspace-only --non-interactive`）；不要用复合语句/管道/重定向/命令替换/包装器，不要带 `--demo`、位置路径、未知选项或 `workdir` 指向工作区外。',
+    en: ' In an uninitialized workspace only a single, direct, clean `openfeel init` is allowed (only with `--workspace-only` / `--non-interactive` / `--lang zh-CN|en`; recommended: `openfeel init --workspace-only --non-interactive`). Do not use compound statements/pipes/redirections/command substitution/wrappers, and do not pass `--demo`, a positional path, unknown options, or a `workdir` outside the workspace.',
+  };
+}
+
 /**
  * 已登记且零写盘的只读「夹带写 flag」组合：`flow health --fix --dry-run`
  * （唯一豁免，其它通用写 flag/形态仍 fail-closed —— 见 analyzeShellStatement T3）。
@@ -5783,6 +5943,15 @@ export function createOpenFeelGuard(options = {}) {
       // 先分类：审计的 `kind` 要能区分 `no-write`（确认只读）与 `undecidable`
       // （无法判定，op-005 / P0-1）。
       const classification = classifyShellCommand({ command, baseDir, shell: name });
+      // v1.6.9 / REQ-095：bootstrap 白名单判定（纯 helper，不读 classification.detail）。
+      const initInspection = inspectOpenFeelInitCommand(command);
+      // REQ-095 窄收紧：只对**未初始化工作区**里 helper 能基于 token 证明是 openfeel init
+      // 尝试（state=ineligible）但分类器只到第 4 类的形态（`npx -c/--call "openfeel init"`、
+      // `npx openfeel@<version> init`、分组 `(openfeel init)`）按 openfeel-write 同口径拒绝；
+      // 其它 undecidable 行为不变、已初始化工作区继续走原第 4 类路径。
+      const initAttemptDeny = classification.kind === 'undecidable'
+        && initInspection.state === 'ineligible'
+        && isProjectWorkspace(resolvedCwd) === false;
       // v1.6.1 / REQ-067 A67.1—A67.3：包装器脚本证据。命中 1/2 类时审计 `kind` 用
       // `class1`/`class2`（A67.1 的取证口径），其余仍用原分类 kind（none/undecidable/…）。
       const wrapperDetail = classification.wrapper ?? null;
@@ -5791,7 +5960,9 @@ export function createOpenFeelGuard(options = {}) {
         : wrapperDetail !== null
           && (wrapperDetail.class === 'class1' || wrapperDetail.class === 'class2')
           ? wrapperDetail.class
-          : classification.kind;
+          : initAttemptDeny
+            ? 'openfeel-write'
+            : classification.kind;
       const recordShellAudit = (event) => recordGuardAudit(normalizedCwd, {
         tool: name,
         cwdSource,
@@ -5876,6 +6047,16 @@ export function createOpenFeelGuard(options = {}) {
         return undefined;
       };
 
+      // v1.6.9 / REQ-095：openfeel-write 拒绝文案。现有首句中英文逐字保留，仅在末尾按
+      // helper 三态 + 工作区是否已初始化追加后缀（not-init 不追加，保持通用文案）。
+      const openfeelWriteDenialMessage = (inspection) => {
+        const suffix = openFeelInitDenialSuffix(inspection, isProjectWorkspace(resolvedCwd) === true);
+        return t(
+          `OpenFeel 写入门禁：禁止用 shell 跑 openfeel 写命令（${classification.detail}）。请改用 feel_flow / feel_stage / feel_req 等工具；chore 写窗口是纯人类通道，只能由用户在外部终端执行 \`openfeel chore "<说明>"\` 开启。${suffix.zh}`,
+          `OpenFeel write guard: running openfeel write commands via the shell is not allowed (${classification.detail}). Use feel_flow / feel_stage / feel_req instead; the chore write window is human-only and must be opened by the user in an external terminal with \`openfeel chore "<note>"\`.${suffix.en}`,
+        );
+      };
+
       // v1.6.1 / REQ-067 A67.1（class 1）：包装器脚本**正文**命中 openfeel 写动词 /
       // 嵌套解释器 / 间接执行 → 拒绝。审计 `kind:'class1'` + `detail:{wrapper,scriptPath,…}`。
       if (wrapperDetail !== null && wrapperDetail.class === 'class1') {
@@ -5934,10 +6115,17 @@ export function createOpenFeelGuard(options = {}) {
       }
       // 第 1 类：shell 跑 openfeel 写子命令
       if (classification.kind === 'openfeel-write') {
-        return denyDecidable('shell-openfeel-write', t(
-          `OpenFeel 写入门禁：禁止用 shell 跑 openfeel 写命令（${classification.detail}）。请改用 feel_flow / feel_stage / feel_req 等工具；chore 写窗口是纯人类通道，只能由用户在外部终端执行 \`openfeel chore "<说明>"\` 开启。`,
-          `OpenFeel write guard: running openfeel write commands via the shell is not allowed (${classification.detail}). Use feel_flow / feel_stage / feel_req instead; the chore write window is human-only and must be opened by the user in an external terminal with \`openfeel chore "<note>"\`.`,
-        ), []);
+        // v1.6.9 / REQ-095：未初始化工作区的 `openfeel init` bootstrap 窄口（本需求唯一新增
+        // allow 分支）。条件缺一不可：helper 判 eligible + 工作区未初始化 + baseDir 就是会话
+        // 工作区根（workdir 缺省 / `.` / 归一化后等于根；`sub` / `..` / 他处一律拒）。
+        // 不依赖 enforce（always / project 都走；off 已在前面提前返回）与 shellGate 档位
+        // （在 denyDecidable 之前直接 allow，strict 下同样放行、warn 下也是正常 allow）。
+        if (initInspection.state === 'eligible'
+          && isProjectWorkspace(resolvedCwd) === false
+          && baseDir === normalizedCwd) {
+          return allowShell('shell-openfeel-init-bootstrap', []);
+        }
+        return denyDecidable('shell-openfeel-write', openfeelWriteDenialMessage(initInspection), []);
       }
       // 第 2 类：git 整树工作区写（需要相位 + `.openfeel/**` 无差异，见 P1-2 / P1-4）
       if (classification.kind === 'whole-tree') {
@@ -6057,6 +6245,13 @@ export function createOpenFeelGuard(options = {}) {
       }
       // 没有任何写入形态：不误杀构建/测试命令（`npx vitest` / `npm run build` / `cargo build` / `tsc -b`）
       if (classification.kind === 'none') return allowShell('shell-no-write', []);
+      // v1.6.9 / REQ-095：未初始化工作区里「helper 能证明是 openfeel init 尝试但越界」的
+      // 第 4 类形态（npx -c/--call、npx openfeel@version、分组）→ 与其它越界 init 形态同口径
+      // 拒绝（reason shell-openfeel-write / 审计 kind 见 auditKind）；warn 档仍走 denyDecidable
+      // 的既有降级语义。无法证明是 init 尝试的 undecidable 不在此列，行为不变。
+      if (initAttemptDeny) {
+        return denyDecidable('shell-openfeel-write', openfeelWriteDenialMessage(initInspection), []);
+      }
       // 第 4 类（op-005 / P0-1）：**无法判定「不写」**—— 未识别命令、`& $var`、
       // 目标不可判等都落这里；默认告警放行 + 审计（`kind: undecidable`），strict 拒。
       if (classification.kind === 'undecidable') return undecidableShell(classification.detail, []);

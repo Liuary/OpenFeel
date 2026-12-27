@@ -4612,6 +4612,312 @@ check('A92.4（REQ-092 ④）：整树 git checkout/restore 任何相位 deny sh
   }
 });
 
+// ── v1.6.9 / REQ-095：未初始化工作区的 openfeel init bootstrap 通道 ──────────
+
+/** 在未初始化工作区跑一条 shell 命令并取末行审计（guard 审计写入不产生 PROJECT_MARKERS）。 */
+function a95Run(guard, cwd, command, tool = 'bash', workdir = undefined) {
+  const result = guard(shellExec(tool, cwd, command, workdir));
+  const rows = readAudit(cwd);
+  return { result, last: rows.at(-1), rows };
+}
+
+/** 断言一次 bootstrap 放行：返回 undefined + 审计与 lastDecision 留痕（kind 仍 openfeel-write）。 */
+function assertA95Bootstrap(label, guard, cwd, command, tool = 'bash', workdir = undefined) {
+  const { result, last } = a95Run(guard, cwd, command, tool, workdir);
+  assert.equal(result, undefined, label);
+  assert.equal(last.event, 'guard_allow', label);
+  assert.equal(last.decision, 'allow', label);
+  assert.equal(last.kind, 'openfeel-write', label);
+  assert.equal(last.reason, 'shell-openfeel-init-bootstrap', label);
+  assert.deepEqual(last.paths, [], label);
+  assert.equal(readGuardState(cwd).lastDecision.reason, 'shell-openfeel-init-bootstrap', label);
+  assert.equal(existsSync(join(cwd, '.openfeel', 'flow.json')), false, `${label}: guard 放行不得创建 flow.json`);
+}
+
+/** 断言一次越界 init 形态的拒绝（reason/kind 与既有 openfeel-write 同口径，且零 bootstrap 放行）。 */
+function assertA95Reject(label, guard, cwd, command, tool = 'bash', workdir = undefined) {
+  const { result, last, rows } = a95Run(guard, cwd, command, tool, workdir);
+  assert.equal(typeof result, 'string', label);
+  assert.equal(last.event, 'guard_deny', label);
+  assert.equal(last.decision, 'deny', label);
+  assert.equal(last.reason, 'shell-openfeel-write', label);
+  assert.equal(last.kind, 'openfeel-write', label);
+  assert.equal(rows.some((row) => row.reason === 'shell-openfeel-init-bootstrap'), false, `${label}: 不得出现 bootstrap 放行行`);
+}
+
+check('A95.1：未初始化 + always/project/strict：裸 openfeel init 放行并留痕（不依赖 enforce / shellGate）', () => {
+  const cwd = workspace('a95-bootstrap-default');
+  assert.equal(always(shellExec('bash', cwd, 'openfeel init')), undefined);
+  const row = readAudit(cwd).at(-1);
+  assert.equal(row.event, 'guard_allow');
+  assert.equal(row.decision, 'allow');
+  assert.equal(row.kind, 'openfeel-write');
+  assert.equal(row.reason, 'shell-openfeel-init-bootstrap');
+  assert.deepEqual(row.paths, []);
+  assert.equal(readGuardState(cwd).lastDecision.reason, 'shell-openfeel-init-bootstrap');
+  assert.equal(existsSync(join(cwd, '.openfeel', 'flow.json')), false, 'guard 放行不得创建 flow.json');
+  // enforce=project 同样走 bootstrap（新目录，避免审计/状态串扰）
+  assertA95Bootstrap('projectOnly', projectOnly, workspace('a95-bootstrap-project'), 'openfeel init');
+  // shellGate=strict 下同样放行（位于 denyDecidable 之前直接 allow，不是降级）
+  const strict = createOpenFeelGuard({ enforce: 'always', language: 'zh-CN', shellGate: 'strict' });
+  assertA95Bootstrap('shellGate=strict', strict, workspace('a95-bootstrap-strict'), 'openfeel init');
+});
+
+check('A95.2：参数白名单正向（未初始化，逐条全新空目录）→ allow + 审计同口径（含 pwsh / workdir）', () => {
+  const commands = [
+    'openfeel init --workspace-only',
+    'openfeel init --workspace-only --non-interactive',
+    'openfeel init --non-interactive --workspace-only --lang zh-CN',
+    'openfeel init --lang en',
+    'openfeel init --lang=zh-CN',
+    'openfeel init --lang=en --workspace-only',
+    'npx openfeel init',
+    'npx -y openfeel init --workspace-only --non-interactive',
+    'npx --yes openfeel init --lang zh-CN',
+    'openfeel.cmd init --workspace-only',
+    'OPENFEEL.EXE init',
+    'OPENFEEL init',
+  ];
+  commands.forEach((command, index) => {
+    assertA95Bootstrap(command, always, workspace(`a95-positive-${index}`), command);
+  });
+  // 双 shell 工具覆盖：pwsh 工具同样放行
+  assertA95Bootstrap('pwsh', always, workspace('a95-positive-pwsh'), 'openfeel init --workspace-only', 'pwsh');
+  // workdir 缺省以外：`.` 与绝对会话根路径（归一化后等于会话根）也放行
+  assertA95Bootstrap('workdir=.', always, workspace('a95-positive-workdir-dot'), 'openfeel init', 'bash', '.');
+  const absCwd = workspace('a95-positive-workdir-abs');
+  assertA95Bootstrap('workdir=abs', always, absCwd, 'openfeel init', 'bash', absCwd);
+});
+
+check('A95.3：参数越界一律拒（未初始化）→ shell-openfeel-write / openfeel-write', () => {
+  const commands = [
+    'openfeel init --demo',
+    'openfeel init .',
+    'openfeel init ../outside',
+    'openfeel init sub',
+    'openfeel init --lang fr',
+    'openfeel init --lang',
+    'openfeel init --lang=fr',
+    'openfeel init --lang=',
+    'openfeel init --unknown',
+    'openfeel init --workspace-only=true',
+    'openfeel init -- --workspace-only',
+    'openfeel init --workspace-only init',
+    'npx -p openfeel init',
+    'npx --package=openfeel init',
+    'npx -c "openfeel init"',
+    'npx --call "openfeel init"',
+    'npx --node-options=--require=evil.js openfeel init',
+    'npx openfeel@1.6.9 init',
+    'npx -- openfeel init',
+    'FOO=bar openfeel init',
+    'NODE_OPTIONS=--require=evil.js openfeel init',
+    'node bin/openfeel.js init',
+    'node ./bin/openfeel.js init --workspace-only',
+    'node C:\\x\\node_modules\\openfeel\\bin\\openfeel.js init',
+    'Start-Process openfeel -ArgumentList init',
+    './openfeel.cmd init',
+    '& openfeel init',
+    '& "openfeel" init',
+  ];
+  commands.forEach((command, index) => {
+    assertA95Reject(command, always, workspace(`a95-ineligible-${index}`), command);
+  });
+});
+
+check('A95.4：复合/管道/重定向/替换/反引号/进程替换/分组/换行 一律拒，且零 bootstrap 放行', () => {
+  const commands = [
+    'openfeel init; rm -rf x',
+    'openfeel init && echo ok',
+    'openfeel init || echo fail',
+    'openfeel init & echo ok',
+    'openfeel init | cat',
+    'openfeel init > out.txt',
+    'openfeel init 2>&1',
+    'openfeel init < in.txt',
+    'openfeel init $(rm -rf x)',
+    'openfeel init `rm -rf x`',
+    'openfeel init <(rm -rf x)',
+    'openfeel init >(rm -rf x)',
+    'openfeel init @(rm -rf x)',
+    '(openfeel init)',
+    '{ openfeel init; }',
+    '! openfeel init',
+    'openfeel init\nrm -rf x',
+  ];
+  commands.forEach((command, index) => {
+    assertA95Reject(JSON.stringify(command), always, workspace(`a95-dirty-${index}`), command);
+  });
+});
+
+check('A95.5：包装器/间接解释器不享受 bootstrap（拒绝、原 reason 保持、零 bootstrap 放行）', () => {
+  const wrapped = [
+    ['bash', 'bash -c "openfeel init"'],
+    ['bash', "sh -c 'openfeel init'"],
+    ['pwsh', 'pwsh -Command "openfeel init"'],
+    ['pwsh', 'powershell -c "openfeel init"'],
+  ];
+  wrapped.forEach(([tool, command], index) => {
+    assertA95Reject(command, always, workspace(`a95-wrapped-${index}`), command, tool);
+  });
+  const indirect = [
+    'cmd /c "openfeel init"',
+    'node -e "require(\'child_process\').execSync(\'openfeel init\')"',
+    'python -c "import os; os.system(\'openfeel init\')"',
+    'eval "openfeel init"',
+  ];
+  indirect.forEach((command, index) => {
+    const cwd = workspace(`a95-indirect-${index}`);
+    const { result, last, rows } = a95Run(always, cwd, command);
+    assert.equal(typeof result, 'string', command);
+    assert.equal(last.event, 'guard_deny', command);
+    assert.equal(last.reason, 'shell-indirect-exec', command);
+    assert.equal(last.kind, 'indirect', command);
+    assert.equal(rows.some((row) => row.reason === 'shell-openfeel-init-bootstrap'), false, command);
+  });
+});
+
+check('A95.6：已初始化工作区仍拒 + 文案指向 feel_*（分类器与工作区状态无关）', () => {
+  const cwd = project('a95-initialized', planFlow);
+  const commands = [
+    'openfeel init',
+    'openfeel init --workspace-only --non-interactive',
+    'npx openfeel init',
+  ];
+  for (const command of commands) {
+    const result = always(shellExec('bash', cwd, command));
+    assert.equal(typeof result, 'string', command);
+    const row = readAudit(cwd).at(-1);
+    assert.equal(row.event, 'guard_deny', command);
+    assert.equal(row.reason, 'shell-openfeel-write', command);
+    assert.equal(row.kind, 'openfeel-write', command);
+    assert.match(String(result), /禁止用 shell 跑 openfeel 写命令/, command);
+    assert.match(String(result), /已初始化|already initialized/, command);
+    assert.match(String(result), /feel_\* 工具|feel_\* tools/, command);
+    assert.notEqual(row.reason, 'shell-openfeel-init-bootstrap', command);
+  }
+  // 分类器与工作区状态无关：未初始化目录里同样 class 1 openfeel-write
+  assert.equal(classifyShellCommand({ command: 'openfeel init', baseDir: cwd, shell: 'bash' }).kind, 'openfeel-write');
+  const empty = workspace('a95-initialized-empty');
+  assert.equal(classifyShellCommand({ command: 'openfeel init', baseDir: empty, shell: 'bash' }).kind, 'openfeel-write');
+});
+
+check('A95.7：workdir 越界拒绝（仅缺省 / `.` / 归一化后等于会话根放行）', () => {
+  const root95 = workspace('a95-workdir');
+  mkdirSync(join(root95, 'sub'), { recursive: true });
+  assertA95Reject('workdir=sub', always, root95, 'openfeel init', 'bash', 'sub');
+  // 子目录会话 + workdir '..'：父目录未初始化，但不是会话工作区根 → 拒
+  const child = workspace('a95-workdir-child/child');
+  assertA95Reject('workdir=..', always, child, 'openfeel init', 'bash', '..');
+  // workdir '.' 与绝对会话根路径放行
+  assertA95Bootstrap('workdir=.', always, workspace('a95-workdir-dot'), 'openfeel init', 'bash', '.');
+  const absCwd = workspace('a95-workdir-abs');
+  assertA95Bootstrap('workdir=abs', always, absCwd, 'openfeel init', 'bash', absCwd);
+});
+
+check('A95.8：未初始化 + 其它 openfeel 写子命令仍拒；只读仍 shell-no-write', () => {
+  const writes = [
+    'openfeel setup',
+    'openfeel update',
+    'openfeel migrate',
+    'openfeel archive delete v1.0.0 --confirm v1.0.0',
+    'openfeel config set lang en',
+    'openfeel flow advance --stage v1-stage-1',
+    'openfeel req add --title x',
+  ];
+  const cwd = workspace('a95-other-writes');
+  for (const command of writes) {
+    assertA95Reject(command, always, cwd, command);
+  }
+  const readCwd = workspace('a95-other-readonly');
+  for (const command of ['openfeel flow status', 'openfeel --version']) {
+    const { result, last } = a95Run(always, readCwd, command);
+    assert.equal(result, undefined, command);
+    assert.equal(last.event, 'guard_allow', command);
+    assert.equal(last.reason, 'shell-no-write', command);
+    assert.equal(last.kind, 'none', command);
+  }
+});
+
+check('A95.9：审计诚实性（命令原文保留、paths=[]、lastDecision 分别反映 allow/deny）', () => {
+  const cwd = workspace('a95-audit-honesty');
+  const allowCommand = 'openfeel init --workspace-only --non-interactive';
+  assert.equal(always(shellExec('bash', cwd, allowCommand)), undefined);
+  let rows = readAudit(cwd);
+  let last = rows.at(-1);
+  assert.equal(last.event, 'guard_allow');
+  assert.equal(last.tool, 'bash');
+  assert.equal(last.command, allowCommand);
+  assert.deepEqual(last.paths, []);
+  assert.equal(last.reason, 'shell-openfeel-init-bootstrap');
+  assert.equal(readGuardState(cwd).lastDecision.decision, 'allow');
+  assert.equal(readGuardState(cwd).lastDecision.reason, 'shell-openfeel-init-bootstrap');
+  const denyCommand = 'openfeel init --demo';
+  assert.equal(typeof always(shellExec('bash', cwd, denyCommand)), 'string');
+  rows = readAudit(cwd);
+  last = rows.at(-1);
+  assert.equal(last.event, 'guard_deny');
+  assert.equal(last.tool, 'bash');
+  assert.equal(last.command, denyCommand);
+  assert.equal(last.reason, 'shell-openfeel-write');
+  assert.equal(last.kind, 'openfeel-write');
+  const state = readGuardState(cwd);
+  assert.equal(state.lastDecision.decision, 'deny');
+  assert.equal(state.lastDecision.reason, 'shell-openfeel-write');
+});
+
+check('A95.10：端到端临时空目录真实 spawn CLI init → flow.json 出现且可解析，随后同目录 init 变为拒绝', () => {
+  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const cliEntry = join(repoRoot, 'bin', 'openfeel.js');
+  const distEntry = join(repoRoot, 'dist', 'cli', 'index.js');
+  if (!existsSync(distEntry)) {
+    process.stdout.write('       (skip: dist/cli/index.js 不存在，先 npm run build 后重跑；npx 载体仅形状断言、不联网执行)\n');
+    return;
+  }
+  const empty = workspace('a95-e2e-init');
+  assert.equal(always(shellExec('bash', empty, 'openfeel init --workspace-only --non-interactive')), undefined);
+  assert.equal(existsSync(join(empty, '.openfeel', 'flow.json')), false, 'guard 放行本身不得初始化');
+  execFileSync(process.execPath, [cliEntry, 'init', '--workspace-only', '--non-interactive', '--lang', 'zh-CN'], {
+    cwd: empty,
+    encoding: 'utf8',
+    stdio: 'pipe',
+    windowsHide: true,
+  });
+  const flowPath = join(empty, '.openfeel', 'flow.json');
+  assert.ok(existsSync(flowPath), 'CLI init 应创建 .openfeel/flow.json');
+  assert.doesNotThrow(() => JSON.parse(readFileSync(flowPath, 'utf8')));
+  assert.equal(typeof always(shellExec('bash', empty, 'openfeel init --workspace-only --non-interactive')), 'string');
+  const rows = readAudit(empty);
+  const row = rows.at(-1);
+  assert.equal(row.event, 'guard_deny');
+  assert.equal(row.reason, 'shell-openfeel-write');
+  assert.equal(row.kind, 'openfeel-write');
+  assert.equal(rows.some((entry) => entry.reason === 'shell-openfeel-init-bootstrap'), true);
+});
+
+check('A95.11：REQ-095 收紧对照 —— 无关 undecidable 仍按第 4 类 warn 放行；已初始化工作区越界 init 形态维持 class-4', () => {
+  // 未初始化 + 无关 undecidable：行为不变（guard_shell_unresolved / warn / undecidable）
+  const controlCwd = workspace('a95-control-undecidable');
+  for (const command of ['npx -c "echo hi"', 'node scripts/unknown-a95.js', 'some-unknown-command --flag']) {
+    const { result, last } = a95Run(always, controlCwd, command);
+    assert.equal(result, undefined, command);
+    assert.equal(last.event, 'guard_shell_unresolved', command);
+    assert.equal(last.decision, 'warn', command);
+    assert.equal(last.reason, 'shell-undecidable', command);
+    assert.equal(last.kind, 'undecidable', command);
+  }
+  // 已初始化工作区里这 4 形态维持现状（class-4 默认告警放行），不得记成 shell-openfeel-write
+  const initCwd = project('a95-control-initialized', planFlow);
+  for (const command of ['npx -c "openfeel init"', 'npx --call "openfeel init"', 'npx openfeel@1.6.9 init', '(openfeel init)']) {
+    const { result, last } = a95Run(always, initCwd, command);
+    assert.equal(result, undefined, command);
+    assert.equal(last.event, 'guard_shell_unresolved', command);
+    assert.equal(last.decision, 'warn', command);
+    assert.equal(last.reason, 'shell-undecidable', command);
+    assert.equal(last.kind, 'undecidable', command);
+  }
+});
+
 // ── v1.6.10 / REQ-082：openfeel 只读白名单补漏（只修误判，不放宽写形态）──
 
 check('A82.1：只读组（flow archive list/show、lint fill、dashboard --json、health --fix --dry-run）→ allow，不落 shell-openfeel-write', () => {

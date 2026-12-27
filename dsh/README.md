@@ -387,7 +387,16 @@ dsh/                               # OpenFeel 仓库内的一等适配器目录
 8. **写入门禁覆盖文件工具 + shell（v1.5.11）**：`edit` / `write` / `apply_patch` / `str_replace_editor`
    与 `bash` / `pwsh` 都受守；shell 按四类判定（见 §6.5）——第 1/2 类拒、第 3 类构建产物豁免、
    第 4 类默认告警，可用 `OPENFEEL_SHELL_GATE=strict` 收紧、`=warn|off` 放宽（只影响 shell 分支）。
+   未初始化工作区里，shell 现允许单条干净直接的 `openfeel init`（bootstrap 例外，见下第 9 条与
+   [ADAPTER.md](ADAPTER.md) 的 REQ-095 节）；其余 openfeel 写子命令仍按第 1 类拒绝。
 9. **默认 `enforce=always` 较激进**：所有工作区（含非 OpenFeel）都会拦截文件写入，直到
    `openfeel init` 或用户把 profile 的 `enforce` 改为 `project` / `off`。适合“OpenFeel 必须启用”
-   的机器；普通试用建议 `project`。
+   的机器；普通试用建议 `project`。未初始化工作区里，DSH shell 现允许单条、干净、直接的
+   `openfeel init`（仅可带 `--workspace-only` / `--non-interactive` / `--lang zh-CN|en`；载体仅裸
+   `openfeel` 或 `npx openfeel`，推荐 `openfeel init --workspace-only --non-interactive`），审计
+   reason `shell-openfeel-init-bootstrap`、kind 仍为 `openfeel-write`，不依赖 `enforce` /
+   `shellGate` 档位且 `workdir` 必须等于会话工作区根；其余写子命令、复合/管道/重定向/替换/
+   包装器/env 前缀形态、`node .../bin/openfeel.js` / `Start-Process` 等载体仍拒，已初始化工作区
+   的 `openfeel init` 也仍拒——`openfeel init` 成功之后才进入正常流程。该修复需重启 DSH 宿主
+   才加载新 guard，对外需另行发布 `openfeel-dsh`（本需求不 bump / 不 publish）。
 - **需求导向（v1.5.7）**：阶段 = 版本容器，长期保持 `exec_running`、容纳多个需求；提示段 / `workflowGate` / 写入门禁文案统一为「无开启阶段才开阶段；不要每完成需求就推进/关闭阶段；归档/发布需用户确认」。需求完成门同步解耦（零关联可完成；关联阶段进入 `exec_running` 及之后即可完成）。

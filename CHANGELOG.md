@@ -1,3 +1,29 @@
+## [1.6.9] - 2026-12-27
+
+> 修复空项目（未初始化工作区）在 DSH 默认 `enforce=always` 下运行 `openfeel init` 的自锁（REQ-095）：只开放一条极窄的 shell bootstrap 通道；同批记录向 awesome-dsh-plugin 社区列表提交的收录 PR #26838 已合并（MERGED，2026-12-26，REQ-094）。
+> 需求 REQ-094（awesome-dsh-plugin 收录 PR #26838）+ REQ-095（空项目 init bootstrap 修复）+ REQ-096（发布 v1.6.9）；本批为 patch（1.6.8 → 1.6.9）。
+
+### Fixed
+- [stage-147] **空项目 `openfeel init` 自锁修复（REQ-095）**：v1.6.8 / REQ-079 把 `init` 归入 `OPENFEEL_BARE_WRITE_VERBS` 后，未初始化（空）工作区在默认 `enforce=always` 下 shell `openfeel init` 被 `shell-openfeel-write` 无条件拒绝，文件工具写 `.openfeel/**` 又被未初始化 bootstrap 例外排除，拒绝文案却提示「先运行 `openfeel init`」。修复：`dsh/lib/guard.js` 新增未导出纯 token helper `inspectOpenFeelInitCommand`；shell 分支在 `shell-openfeel-write` 拒绝前加唯一 allow —— helper 判定 `eligible` + `isProjectWorkspace(resolvedCwd) === false` + `baseDir === normalizedCwd` → `allowShell('shell-openfeel-init-bootstrap', [])`；审计 `guard_allow` / `decision:'allow'` / `reason:'shell-openfeel-init-bootstrap'` / `kind:'openfeel-write'`（kind 仍来自分类器）/ `paths:[]`，`lastDecision` 同步。
+- [stage-147] **允许载体与参数（REQ-095）**：载体仅裸 `openfeel`（含大小写 / `.cmd` / `.exe`，不含路径）或 `npx [-y|--yes] openfeel` + `init`；`init` 后参数仅 `--workspace-only` / `--non-interactive` / `--lang zh-CN|en`（含 `--lang=` 的两种精确拼写），顺序不限、可重复。不依赖 `enforce` 档位（`always` / `project` 均走），也不依赖 `shellGate` 档位（`strict` 同样放行、`warn` 下为正常 allow 而非降级）。
+- [stage-147] **仍拒清单（REQ-095）**：已初始化工作区的 `openfeel init`、非 init 写子命令、`--demo` / 位置参数 / 未知选项 / `--` / `--workspace-only=true` / `--non-interactive=true` / 非法或缺 `--lang` 值，以及复合 / 管道 / 重定向 / 替换 / 反引号 / 分组 / 换行 / 包装器 / 间接解释器 / env 前缀 / `node .../bin/openfeel.js` / `Start-Process` / `& openfeel` / 越界 `workdir`（子目录、`..`、别处）一律保持拒绝。拒绝文案首句保留并按 helper 三态追加后缀：已初始化 → 指向 `feel_*` 工具、无需再次运行 `openfeel init`；未初始化 `ineligible` → 说明允许形态并推荐 `openfeel init --workspace-only --non-interactive`；`not-init` → 保持既有通用文案。
+- [stage-147] **4 个 class-4 越界 init 形态仅在未初始化工作区窄收紧（REQ-095）**：`npx -c "openfeel init"`、`npx --call "openfeel init"`、`npx openfeel@<version> init`、`(openfeel init)` 这 4 个原本只落到 `undecidable`、由 class-4 告警放行的形态，在未初始化工作区窄收紧为 deny（`shell-openfeel-write` / `openfeel-write`）；已初始化工作区里仍按原 class-4 告警放行。
+- [stage-147] **文档同步（REQ-095）**：`dsh/ADAPTER.md` 新增「v1.6.9：未初始化工作区的 openfeel init bootstrap 通道（REQ-095）」节并在 REQ-079 节交叉引用；`dsh/README.md` 已知限制第 8 / 9 条更新；`dsh/lib/surface/prompt.js` 与 i18n 未改。
+- [stage-147] **测试（REQ-095）**：`dsh/test/guard.js` 新增 A95.1–A95.11（放行 / 白名单 / 越界 / 复合形态 / 包装器 / 已初始化 / workdir / 其它写子命令 / 审计诚实性 / 临时空目录真实 CLI init 端到端 e2e）；实测 guard **245/245**、contract **58/58**。
+- [stage-147] **已知残留（REQ-095）**：已初始化工作区里上述 4 个 class-4 init 形态仍按原 class-4 告警放行（`dsh/ADAPTER.md` 已标注，本轮不扩大改动面）；未闭合引号被误判为不可执行，属低危观察。修复需**重启 DSH 宿主（或重载插件）**才加载新 guard，对外需发布 `openfeel-dsh` 才生效（本次即发布）。
+
+### Added
+- [stage-147] **awesome-dsh-plugin 收录 PR #26838 已合并（REQ-094）**：向 awesome-dsh-plugin/awesome-dsh-plugin 提交的收录 PR **#26838** 已合并（MERGED，2026-12-26），新增条目文件 `data/plugins/Liuary__OpenFeel--dsh.yml`（url 指向 `dsh/` 子目录、name 为 `Liuary/OpenFeel#dsh`、category 为 `workflow`）；本项不涉及本仓运行时代码改动。
+
+### Changed
+- [stage-147] **两包 lockstep 1.6.9（REQ-096）**：`package.json` / `dsh/package.json` / `package-lock.json`（顶层与 `packages[""]`）= 1.6.9，`openfeel.requiresCli` = `>=1.6.9`（由 `scripts/release.mjs --bump` 写入）。
+
+### Notes
+- 本批为 **patch**（1.6.8 → 1.6.9），无破坏性既有契约变更；两包 lockstep 1.6.9、`openfeel.requiresCli >=1.6.9`；DSH 工具数仍 15，无新增 CLI 子命令 / 工具 / 审计 schema。
+- 修复需**重启 DSH 宿主（或重载插件）**加载新 guard；对外发布 `openfeel-dsh` 才生效（本次即发布）。
+- 验证基线：`node dsh/test/guard.js` **245/245**、`node dsh/test/contract.js` **58/58**（已实测）；全量 vitest / `npx tsc --noEmit` / `node bin/openfeel.js lint i18n` / `flow health --json` / `npm run build` 的最终数字以本次发布门禁实测为准（不预填未核实数字）。
+- 发布走 CI（push master 后自动 `npm publish` 两个包），**不手动 publish、不打 tag**。
+
 ## [1.6.8] - 2026-12-20
 
 > 发布闸回到「克制但可自动化」：活跃阶段处于发布窗口四相位之一时，agent 可经仓库自身 `scripts/release.mjs` 真实 bump 并留审计，窗口外与真实发布参数仍硬拒；同批并入测试超时余量 / flake 收口、guard 四项误判与口径收口、过期 v1.6.10 发布说明清理。

@@ -4875,6 +4875,9 @@ check('A95.10：端到端临时空目录真实 spawn CLI init → flow.json 出�
     return;
   }
   const empty = workspace('a95-e2e-init');
+  // REQ-096 CI 修复：真实 spawn CLI 必须隔离 HOME/USERPROFILE 并关闭运行日志，
+  // 否则 CLI 启动时会把运行日志写进真实 $HOME/.openfeel/cli/logs（CI Env guard 失败）。
+  const fakeHome = workspace('a95-e2e-home');
   assert.equal(always(shellExec('bash', empty, 'openfeel init --workspace-only --non-interactive')), undefined);
   assert.equal(existsSync(join(empty, '.openfeel', 'flow.json')), false, 'guard 放行本身不得初始化');
   execFileSync(process.execPath, [cliEntry, 'init', '--workspace-only', '--non-interactive', '--lang', 'zh-CN'], {
@@ -4882,7 +4885,10 @@ check('A95.10：端到端临时空目录真实 spawn CLI init → flow.json 出�
     encoding: 'utf8',
     stdio: 'pipe',
     windowsHide: true,
+    env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, XDG_CONFIG_HOME: fakeHome, OPENFEEL_LOG: '0' },
   });
+  // 回归护栏：OPENFEEL_LOG=0 + 隔离 HOME 下，CLI 不得在假 HOME 写运行日志目录。
+  assert.equal(existsSync(join(fakeHome, '.openfeel', 'cli', 'logs')), false, 'CLI 不得在隔离 HOME 写运行日志');
   const flowPath = join(empty, '.openfeel', 'flow.json');
   assert.ok(existsSync(flowPath), 'CLI init 应创建 .openfeel/flow.json');
   assert.doesNotThrow(() => JSON.parse(readFileSync(flowPath, 'utf8')));
